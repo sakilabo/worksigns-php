@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 final class Otlp
@@ -133,7 +134,7 @@ final class Otlp
         if (!ctype_digit($nano)) throw new InvalidArgumentException('Invalid OTLP timestamp');
         $seconds = intdiv((int)$nano, 1_000_000_000);
         $time = (new DateTimeImmutable('@' . $seconds))->setTimezone(new DateTimeZone(date_default_timezone_get()));
-        $key = $source ."\0" . $nano;
+        $key = $source . "\0" . $nano;
         if (!isset($result[$key])) {
             $result[$key] = [
                 'source_id' => $source,
@@ -154,11 +155,9 @@ final class Otlp
     private static function finish(array $result): array
     {
         foreach ($result as &$row) {
-            if ($row['key_samples'] === null || $row['other_samples'] === null) {
-                throw new InvalidArgumentException('OTLP input metrics are incomplete');
-            }
             // The minute had input, or a message to Codex or Claude Code. Readers of the column need not know the metrics.
-            $row['active'] = $row['key_samples'] + $row['other_samples'] > 0 || $row['codex_active'] === 1 || $row['claude_active'] === 1 ? 1 : 0;
+            // A metric the data source does not record is absent and stays null.
+            $row['active'] = $row['key_samples'] > 0 || $row['other_samples'] > 0 || $row['codex_active'] === 1 || $row['claude_active'] === 1 ? 1 : 0;
         }
         unset($row);
         return array_values($result);
@@ -175,10 +174,17 @@ final class Otlp
             $wire = $tag & 7;
             if ($number === 0) throw new InvalidArgumentException('Invalid protobuf field');
             if ($wire === 0) $value = self::varint($message, $offset);
-            elseif ($wire === 1) { $value = substr($message, $offset, 8); $offset += 8; }
-            elseif ($wire === 2) { $size = self::varint($message, $offset); $value = substr($message, $offset, $size); $offset += $size; }
-            elseif ($wire === 5) { $value = substr($message, $offset, 4); $offset += 4; }
-            else throw new InvalidArgumentException('Unsupported protobuf wire type');
+            elseif ($wire === 1) {
+                $value = substr($message, $offset, 8);
+                $offset += 8;
+            } elseif ($wire === 2) {
+                $size = self::varint($message, $offset);
+                $value = substr($message, $offset, $size);
+                $offset += $size;
+            } elseif ($wire === 5) {
+                $value = substr($message, $offset, 4);
+                $offset += 4;
+            } else throw new InvalidArgumentException('Unsupported protobuf wire type');
             if ($offset > $length) throw new InvalidArgumentException('Truncated protobuf message');
             $fields[] = [$number, $wire, $value];
         }
@@ -199,4 +205,3 @@ final class Otlp
         return $value;
     }
 }
-

@@ -52,6 +52,7 @@ OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで�
 
 - `data/users.sqlite`：`users` 表（メールアドレス、ログインUUID、公開設定、作成日時、ワンタイムコード、ワンタイムコードの有効期限、最終ログイン日時）と `sources` 表（データソースID、ログインUUID、作成日時）。
 - `data/{ログインUUID}.sqlite`：そのログインに属するデータソースの記録。`activity` 表の主キーは `(datetime, source_id)` で、`datetime` はローカル日時の `yyyyMMddHHmmss` 整数です。同じ日時・同じデータソースの再送は上書きします。
+- `activity` 表の `key_samples`・`other_samples`：入力ありと判定した計測回数。クライアントが送らない場合（入力イベントを記録しない設定、Codex・Claude Codeの値だけの行）はNULLです。
 - `activity` 表の `codex_active`・`claude_active`：その分にCodex・Claude Codeへの発言があれば1、なければ0。クライアントが送らない場合はNULLです。
 - `activity` 表の `active`：その分にアクティビティがあれば1、なければ0。入力（キーまたはその他）があるか、CodexまたはClaude Codeへの発言がある場合に1です。集計はこの列を読むので、測定値の内容を解釈しません。
 - `source_host` ビュー：データソースごとの最新のPC名。

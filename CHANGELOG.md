@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-10-12
+
+### Fixed
+
+- A request with a record that has no input metrics was rejected with 400, so nothing of the request was saved. Such a record is saved now, with `key_samples` and `other_samples` as NULL. The columns of an existing `activity` table must be made nullable.
+- The style sheet and the script were kept by the browsers for four hours, because the CDN replaced the `Cache-Control: no-cache` of `.htaccess`. The header is `private, no-cache` now and reaches the browsers.
+
 ## [0.5.0] - 2026-10-12
 
 ### Added

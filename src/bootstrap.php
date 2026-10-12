@@ -326,8 +326,8 @@ function save_activity(array $rows): void
                 $statement->bindValue(1, $row['datetime'], PDO::PARAM_INT);
                 $statement->bindValue(2, uuid_bytes($row['source_id']), PDO::PARAM_LOB);
                 $statement->bindValue(3, $row['host_name']);
-                $statement->bindValue(4, $row['key_samples'], PDO::PARAM_INT);
-                $statement->bindValue(5, $row['other_samples'], PDO::PARAM_INT);
+                $statement->bindValue(4, $row['key_samples'], $row['key_samples'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+                $statement->bindValue(5, $row['other_samples'], $row['other_samples'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
                 $statement->bindValue(6, $row['cpu_max']);
                 $statement->bindValue(7, $row['memory_max']);
                 $statement->bindValue(8, $row['storage_max']);

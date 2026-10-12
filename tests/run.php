@@ -17,14 +17,13 @@ function check(bool $condition, string $name): void
     echo "OK $name\n";
 }
 
-function payload(string $source, ?string $host, string $nano, int $keys, int $others, ?float $cpu, ?int $codex = null, ?int $claude = null): string
+function payload(string $source, ?string $host, string $nano, ?int $keys, ?int $others, ?float $cpu, ?int $codex = null, ?int $claude = null): string
 {
     $attributes = [['key' => 'service.instance.id', 'value' => ['stringValue' => $source]]];
     if ($host !== null) $attributes[] = ['key' => 'host.name', 'value' => ['stringValue' => $host]];
-    $metrics = [
-        ['name' => 'worksigns.input.keyboard.samples', 'gauge' => ['dataPoints' => [['timeUnixNano' => $nano, 'asDouble' => $keys]]]],
-        ['name' => 'worksigns.input.other.samples', 'gauge' => ['dataPoints' => [['timeUnixNano' => $nano, 'asDouble' => $others]]]],
-    ];
+    $metrics = [];
+    if ($keys !== null) $metrics[] = ['name' => 'worksigns.input.keyboard.samples', 'gauge' => ['dataPoints' => [['timeUnixNano' => $nano, 'asDouble' => $keys]]]];
+    if ($others !== null) $metrics[] = ['name' => 'worksigns.input.other.samples', 'gauge' => ['dataPoints' => [['timeUnixNano' => $nano, 'asDouble' => $others]]]];
     if ($cpu !== null) $metrics[] = ['name' => 'worksigns.cpu.utilization.max', 'gauge' => ['dataPoints' => [['timeUnixNano' => $nano, 'asDouble' => $cpu]]]];
     if ($codex !== null) $metrics[] = ['name' => 'worksigns.codex.active', 'gauge' => ['dataPoints' => [['timeUnixNano' => $nano, 'asDouble' => $codex]]]];
     if ($claude !== null) $metrics[] = ['name' => 'worksigns.claude.active', 'gauge' => ['dataPoints' => [['timeUnixNano' => $nano, 'asDouble' => $claude]]]];
@@ -116,6 +115,13 @@ $summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09
 check($summary['buckets'][3]['keySamples'] === 5, 'Rows after the end of the period are left out');
 save_activity([$agent, $idle]);
 check($db->query("SELECT group_concat(active || ':' || codex_active || ':' || claude_active) FROM activity WHERE datetime < 20260917090000")->fetchColumn() === '1:1:0,0:0:0', 'Agent columns');
+// A data source that does not record the input sends no input metrics.
+$noInput = Otlp::decode(payload($first, 'PC-1', '1789598400000000000', null, null, 0.25, 1), 'application/json');
+check($noInput[0]['key_samples'] === null && $noInput[0]['other_samples'] === null && $noInput[0]['active'] === 1, 'Row without input metrics');
+save_activity($noInput);
+check($db->query('SELECT typeof(key_samples) || typeof(other_samples) || active FROM activity WHERE datetime = ' . $noInput[0]['datetime'])->fetchColumn() === 'nullnull1', 'Row without input metrics is saved');
+$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 07:44:00'))->getTimestamp());
+check($summary['buckets'][3]['keySamples'] === 0 && $summary['buckets'][3]['activeCount'] === 1 && $summary['buckets'][3]['codexActive'] === true, 'Summary of a row without input metrics');
 $summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 08:50:00'))->getTimestamp());
 $block = $summary['buckets'][2];
 check($block['activeCount'] === 1 && $block['keySamples'] === 0 && $block['codexActive'] === true && $block['claudeActive'] === false, 'Summary activity from a message');
