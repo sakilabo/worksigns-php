@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.5.0] - 2026-10-12
+
+### Added
+
+- Login with a one-time login URL sent by mail. The form takes a mail address only, and an unknown address is registered as a new user. The code of the URL has 20 random characters, works once and expires after 10 minutes.
+- The login is kept in the session and a cookie and lasts 10 days from the last access. `/logout` ends it.
+- `/home` for the user who is logged in: the public setting, the public URL, the activity graph, the data source IDs with a button to issue one, and the logout button.
+- `/activity?{uuid}`, the public page of a user who made the activity public.
+- `GET /v1/activity?{uuid}`, the API for the activity of a user who made it public. The JSON holds the start time, the hours, the minutes of a block and, for every block, the number of minutes with activity. `h` is the number of hours and `b` the number of blocks per hour. With `detail` it holds the values of every block.
+- `POST /v1/metrics`, the OTLP/HTTP receiver for JSON and protobuf. The data source ID of the resource attribute `service.instance.id` selects the user, and a request with an unknown data source ID is rejected.
+- Storage in SQLite: `data/users.sqlite` for the users and the data sources, and one file per user for the activity.
+- The download page of the Work Signs client under `/download/`.

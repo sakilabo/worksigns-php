@@ -1,0 +1,15 @@
+DirectoryIndex index.php
+
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
+
+# Make the CDN and the browsers revalidate the assets, an edited file is shown at once.
+<FilesMatch "\.(css|js)$">
+    Header set Cache-Control "no-cache"
+</FilesMatch>
+
+# Preserve Authorization for PHP when Apache does not expose it directly.
+SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
+

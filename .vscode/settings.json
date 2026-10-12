@@ -1,0 +1,6 @@
+{
+  "files.eol": "\n",
+  "editor.formatOnSave": true,
+  "php.validate.executablePath": "C:\\PHP\\8.5.10\\php.exe",
+  "intelephense.environment.phpVersion": "8.5.0"
+}

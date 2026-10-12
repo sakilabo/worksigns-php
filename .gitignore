@@ -1,0 +1,7 @@
+/data/*.sqlite
+/data/*.sqlite-shm
+/data/*.sqlite-wal
+/data/sessions/
+!/data/.gitkeep
+/.phpunit.cache/
+

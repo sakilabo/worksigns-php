@@ -1,0 +1,87 @@
+# Work Signs Server
+
+Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユーザー別のSQLiteへ保存して表示するPHPアプリです。
+
+## 必要な環境
+
+- Apache（`mod_rewrite`、`.htaccess`）
+- PHP 8.5（標準開発環境はPHP 8.5.10 NTS）
+- PHP拡張：PDO SQLite
+- PHPからメールを送信できること
+
+リポジトリの配置は、公開サーバーの配置と同じです。リポジトリのルートが公開フォルダ（エックスサーバーのFTPルート）に対応し、`index.php`、`.htaccess`、`favicon.ico`、`page`、`assets`、`download`、`src`、`data` をそのままの位置で置きます。`data` はPHPプロセスが書き込める状態にします。`tests`、`README.md`、`LICENSE`、`.vscode` は公開サーバーへ置きません。
+
+## 画面とエンドポイント
+
+`index.php` がルーターです。`.htaccess` は実在しないパスの要求を `index.php` へ渡し、`index.php` がパスと同じ名前の `page/` のファイルを読み込みます。`/` は `page/index.php` です。対応するファイルがなければ404です。
+
+- `page/index.php`
+  - `GET /`：ログイン（メールアドレスの入力）
+  - `POST /`：ログインURLのメール送信。未登録のメールアドレスはユーザーを追加。同じページに結果を表示
+  - ログイン済みの場合は `/home` へ移る
+- `page/login.php`
+  - `GET /login?{ワンタイムコード}`：ログイン。ログイン後は `/home` へ移る
+- `page/logout.php`
+  - `POST /logout`：ログアウト。`/` へ移る
+- `page/home.php`
+  - `GET /home`：認証済み画面（公開設定、公開URL、アクティビティグラフ、データソースID、ログアウトボタン）
+  - `POST /home`：公開設定の変更
+- `page/activity.php`
+  - `GET /activity?{UUID}`：公開ページ
+- `page/sources.php`
+  - `POST /sources`：データソースIDの発行
+- `page/v1/metrics.php`
+  - `POST /v1/metrics`：OTLP/HTTP受信。API
+- `page/v1/activity.php`
+  - `GET /v1/activity?{UUID}`：公開しているユーザーのアクティビティのJSON。API
+- `index.php`：ルーター。パスから `page/` のファイルを決め、パスを検査する（見つからなければ404）。ここまでがAPIとページで共通。`$apiPrefixes`（`['/v1']`）のパスはAPIで、ファイルを実行して終了する。それ以外はページで、出力をHTMLの文書（`<!doctype html>` から `</html>`、ここに1つだけ書く）に入れて返す。ページのエラーは、ファイルが `http_response_code()` でステータスを設定し、`print_error()` でエラーの文言を出力する。APIのエラーは、APIのファイルが自分で応答する。ページがHTMLを出さずに応答するとき（リダイレクト）は、ページが `exit` で終わる
+- `src/bootstrap.php`：`index.php` が読み込む。定数、セッションの設定、ユーザー・データソース・集計・ログインの関数
+- `src/graph.php`：アクティビティグラフを出力する関数 `print_activity_graph()`。`/home` と `/activity` が呼ぶ
+
+ルートの直下のPHPは `index.php` だけです。関数の定義は `src`、ページは `page` に置きます。
+
+ログインURLのワンタイムコードはランダムな20文字（英字の大文字・小文字と数字）で、有効期限は10分です。ユーザー1件に1つで、発行すると前のコードは無効になり、ログインに使うと無効になります。メールの送信元は `noreply@sakilabo.jp` です。
+
+ログイン後は、PHPセッションとCookie `uuid` にログインUUIDを記録します。認証済みの画面は両者の一致を確認します。ログインの有効期限は最終アクセスから10日で、認証済みの画面へのアクセスのたびに両方のCookieの期限を延ばします。セッションのファイルは `data/sessions` に保存します。
+
+ユーザーを識別するログインUUIDと、測定元を識別するデータソースIDは別のUUIDです。データソースIDは認証済み画面で発行し、Work Signsクライアントに入力します。
+
+OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで送信元を識別します。認証ヘッダーは使用しません。発行済みでないデータソースIDと、データソースIDのないリクエストは400で拒否し、何も保存しません。Resource属性 `host.name` のPC名は参考情報として記録に保存します。JSON（`application/json`）とProtobuf（`application/x-protobuf`）を受信します。
+
+## データの保存
+
+- `data/users.sqlite`：`users` 表（メールアドレス、ログインUUID、公開設定、作成日時、ワンタイムコード、ワンタイムコードの有効期限、最終ログイン日時）と `sources` 表（データソースID、ログインUUID、作成日時）。
+- `data/{ログインUUID}.sqlite`：そのログインに属するデータソースの記録。`activity` 表の主キーは `(datetime, source_id)` で、`datetime` はローカル日時の `yyyyMMddHHmmss` 整数です。同じ日時・同じデータソースの再送は上書きします。
+- `activity` 表の `codex_active`・`claude_active`：その分にCodex・Claude Codeへの発言があれば1、なければ0。クライアントが送らない場合はNULLです。
+- `activity` 表の `active`：その分にアクティビティがあれば1、なければ0。入力（キーまたはその他）があるか、CodexまたはClaude Codeへの発言がある場合に1です。集計はこの列を読むので、測定値の内容を解釈しません。
+- `source_host` ビュー：データソースごとの最新のPC名。
+- UUIDの列は16バイトのBLOBです。
+
+アクティビティのJSONは、API `GET /v1/activity?{UUID}` が返します。公開しているユーザーだけが対象で、それ以外は404です。`h` で参照時間、`b` で1時間あたりのブロック数を指定します。既定値は `h=72`、`b=4`（1ブロック15分）です。`b` が60を割り切れない場合は、指定値以下で最大の60の約数へ正規化します（例：`b=59` は30）。
+
+応答は、開始時刻 `startAt`、時間数 `hours`、ブロックの分数 `bucketMinutes`、ブロックごとの数値の配列 `activity` です。値は、そのブロックの中でアクティビティのあった分の数で、15分のブロックなら0〜15です。同じ分に複数のデータソースでアクティビティがあっても、1分として数えます。
+
+```json
+{"startAt":"2026-10-12T10:00:00+09:00","hours":2,"bucketMinutes":30,"activity":[0,3,15,0]}
+```
+
+`detail` を付けると（`/v1/activity?{UUID}&detail`）、`activity` の代わりにブロックごとの詳細の配列 `buckets` を返します。入力数はブロック内の合計、各使用率はブロック内の最大値です。`activeCount` はブロック内でアクティビティのあった分の数、`codexActive`・`claudeActive` はブロック内に発言があれば true、報告がなければ null です。画面はアクティビティのあるブロックを塗ります。同じログインに属する複数のデータソースの記録は、区別せず同じブロックへ集計します。
+
+## ローカル確認
+
+```powershell
+C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite tests/run.php
+C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -S 127.0.0.1:8080
+```
+
+リポジトリのルートで起動します。PHP内蔵サーバーは、実在しないパスの要求を `index.php` へ渡すので、`.htaccess` なしでルーターが動作します。
+
+## ライセンス
+
+UPL-1.0
+
+Copyright 2026 株式会社さきラボ
+
+## Favicon
+
+`favicon.ico`を全HTML画面とダウンロードページから参照します。元のICOはWorkSignsアプリと共通です。
