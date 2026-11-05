@@ -107,7 +107,7 @@ $sources = user_sources($user['uuid']);
 check(count($sources) === 2 && array_column($sources, 'host_name', 'source_id') == [$first => 'PC-1B', $second => null], 'Latest host name per data source');
 
 $summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:40:00+09:00'))->getTimestamp());
-check(count($summary['buckets']) === 4 && $summary['hours'] === 1 && $summary['bucketMinutes'] === 15, 'Summary blocks');
+check(count($summary['buckets']) === 4 && $summary['hours'] === 1 && $summary['timeZone'] === date_default_timezone_get() && $summary['bucketMinutes'] === 15, 'Summary blocks');
 $latest = $summary['buckets'][3];
 check($latest['keySamples'] === 8 && $latest['otherSamples'] === 3, 'Data sources combined');
 check($latest['activeCount'] === 2 && !array_key_exists('active', $latest), 'Active minutes of a block');

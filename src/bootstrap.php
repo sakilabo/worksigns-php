@@ -288,8 +288,10 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
         }
     }
 
+    // timeZone is the time zone of the server, in which the activity is kept and the graph shows the times.
     return [
         'startAt' => date(DATE_ATOM, $firstStart),
+        'timeZone' => date_default_timezone_get(),
         'hours' => $hours,
         'bucketMinutes' => $bucketMinutes,
         'buckets' => array_values($buckets),

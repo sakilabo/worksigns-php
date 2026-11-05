@@ -1,9 +1,9 @@
 (() => {
   const root = document.querySelector('.activity');
   if (!root) return;
-  const date = value => new Intl.DateTimeFormat('ja-JP', {timeZone:'Asia/Tokyo',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value));
+  const date = value => new Intl.DateTimeFormat('ja-JP', {timeZone:result.timeZone,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value));
   const label = value => {
-    const parts = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',day:'numeric',hour:'numeric',hourCycle:'h23'}).formatToParts(new Date(value));
+    const parts = new Intl.DateTimeFormat('ja-JP',{timeZone:result.timeZone,day:'numeric',hour:'numeric',hourCycle:'h23'}).formatToParts(new Date(value));
     return `${Number(parts.find(part=>part.type==='day').value)}日 ${Number(parts.find(part=>part.type==='hour').value)}時`;
   };
   const value = number => number == null ? '—' : `${Math.round(number * 100)}%`;
@@ -30,7 +30,7 @@
         block.addEventListener('focus',()=>root.querySelector('[data-detail]').textContent=description);
         block.addEventListener('click',()=>root.querySelector('[data-detail]').textContent=description); cell.append(block);
       }
-      const hour=document.createElement('span'); hour.className='activity-hour'; hour.textContent=String(Number(new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'numeric',hourCycle:'h23'}).formatToParts(new Date(hourStart)).find(part=>part.type==='hour').value)); hour.setAttribute('aria-hidden','true'); cell.append(hour); line.append(cell);
+      const hour=document.createElement('span'); hour.className='activity-hour'; hour.textContent=String(Number(new Intl.DateTimeFormat('ja-JP',{timeZone:result.timeZone,hour:'numeric',hourCycle:'h23'}).formatToParts(new Date(hourStart)).find(part=>part.type==='hour').value)); hour.setAttribute('aria-hidden','true'); cell.append(hour); line.append(cell);
     }
     const last=document.createElement('span'); last.className='activity-label activity-label-end'; last.textContent=label(rowEnd); line.append(last); grid.append(line);
   }

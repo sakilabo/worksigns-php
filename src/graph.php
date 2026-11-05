@@ -9,7 +9,7 @@ function print_activity_graph(string $uuid, int $hours, int $blocksPerHour): voi
 ?>
     <section class="activity" aria-labelledby="activity-heading">
         <h2 id="activity-heading">直近のアクティビティ</h2>
-        <p class="activity-note">直近<?= $hours ?>時間 · 1時間あたり<?= $blocksPerHour ?>区画 · 日本時間</p>
+        <p class="activity-note">直近<?= $hours ?>時間 · 1時間あたり<?= $blocksPerHour ?>区画 · <?= h($summary['timeZone']) ?></p>
         <div class="activity-scroll">
             <div class="activity-grid" data-grid></div>
         </div>
