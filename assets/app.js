@@ -12,26 +12,27 @@
   const result = JSON.parse(root.querySelector('[data-activity]').textContent);
   const grid = root.querySelector('[data-grid]');
   const perHour = 60 / result.bucketMinutes;
-  const perRow = 24 * perHour;
-  for (let offset=0; offset<result.buckets.length; offset+=perRow) {
-    const buckets=result.buckets.slice(offset, offset+perRow);
-    if (!buckets.length) continue;
+  const step = result.bucketMinutes * 60000;
+  const buckets = new Map(result.buckets.map(bucket => [new Date(bucket.startAt).getTime(), bucket]));
+  const lastHour = Math.floor(new Date(result.buckets.at(-1).startAt).getTime() / 3600000) * 3600000;
+  const firstHour = lastHour - (result.hours - 1) * 3600000;
+  for (let rowStart=firstHour; rowStart<=lastHour; rowStart+=24*3600000) {
+    const rowEnd=Math.min(rowStart+23*3600000, lastHour);
     const line=document.createElement('div'); line.className='activity-row';
-    const first=document.createElement('span'); first.className='activity-label'; first.textContent=label(buckets[0].startAt); line.append(first);
-    for(let i=0;i<buckets.length;i+=perHour){
-      const group=buckets.slice(i,i+perHour); const cell=document.createElement('div'); cell.className='activity-cell';
-      cell.style.gridTemplateColumns=`repeat(${group.length},minmax(0,1fr))`;
-      for(const bucket of group){
-        const active=bucket.activeCount>0; const block=document.createElement('span'); block.className='activity-quarter'+(active?' active':'');
-        const end=new Date(new Date(bucket.startAt).getTime()+result.bucketMinutes*60000);
-        const description=`${date(bucket.startAt)}〜${date(end)} · キー ${bucket.keySamples} · その他 ${bucket.otherSamples} · CPU ${value(bucket.cpuMax)} · メモリ ${value(bucket.memoryMax)} · ストレージ ${value(bucket.storageMax)}${said('Codex', bucket.codexActive)}${said('Claude', bucket.claudeActive)}`;
+    const first=document.createElement('span'); first.className='activity-label'; first.textContent=label(rowStart); line.append(first);
+    for(let hourStart=rowStart;hourStart<=rowEnd;hourStart+=3600000){
+      const cell=document.createElement('div'); cell.className='activity-cell';
+      cell.style.gridTemplateColumns=`repeat(${perHour},minmax(0,1fr))`;
+      for(let start=hourStart;start<hourStart+3600000;start+=step){
+        const bucket=buckets.get(start); const block=document.createElement('span'); block.className='activity-quarter'+(!bucket?' future':bucket.activeCount>0?' active':'');
+        const description=`${date(start)}〜${date(start+step)} · `+(bucket?`キー ${bucket.keySamples} · その他 ${bucket.otherSamples} · CPU ${value(bucket.cpuMax)} · メモリ ${value(bucket.memoryMax)} · ストレージ ${value(bucket.storageMax)}${said('Codex', bucket.codexActive)}${said('Claude', bucket.claudeActive)}`:'まだ先の時間帯');
         block.title=description; block.tabIndex=0; block.setAttribute('role','img'); block.setAttribute('aria-label',description);
         block.addEventListener('focus',()=>root.querySelector('[data-detail]').textContent=description);
         block.addEventListener('click',()=>root.querySelector('[data-detail]').textContent=description); cell.append(block);
       }
-      const hour=document.createElement('span'); hour.className='activity-hour'; hour.textContent=String(new Date(group[0].startAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',hour:'numeric',hourCycle:'h23'})); hour.setAttribute('aria-hidden','true'); cell.append(hour); line.append(cell);
+      const hour=document.createElement('span'); hour.className='activity-hour'; hour.textContent=String(Number(new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'numeric',hourCycle:'h23'}).formatToParts(new Date(hourStart)).find(part=>part.type==='hour').value)); hour.setAttribute('aria-hidden','true'); cell.append(hour); line.append(cell);
     }
-    const last=document.createElement('span'); last.className='activity-label activity-label-end'; last.textContent=label(buckets[Math.max(0,buckets.length-perHour)].startAt); line.append(last); grid.append(line);
+    const last=document.createElement('span'); last.className='activity-label activity-label-end'; last.textContent=label(rowEnd); line.append(last); grid.append(line);
   }
   const hours=result.buckets.length*result.bucketMinutes/60;
   root.querySelector('[data-detail]').textContent=`${hours}時間 · ${result.bucketMinutes}分単位 · 区画を選ぶと集計値を確認できます`;

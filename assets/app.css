@@ -140,6 +140,10 @@ button {
     border-right: 1px solid #425058;
 }
 
+.activity-row:last-child .activity-cell:nth-last-child(2) {
+    border-color: rgba(66, 80, 88, 0.35);
+}
+
 .activity-quarter {
     min-width: 0;
     background: #28343a;
@@ -147,6 +151,10 @@ button {
 
 .activity-quarter.active {
     background: #56ad7c;
+}
+
+.activity-quarter.future {
+    background: transparent;
 }
 
 .activity-quarter:focus {
