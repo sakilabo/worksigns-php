@@ -19,7 +19,6 @@ const SESSION_OPTIONS = [
     'cookie_path' => '/',
 ];
 
-date_default_timezone_set('Asia/Tokyo');
 if (!is_dir(DATA_DIR . '/sessions') && !mkdir(DATA_DIR . '/sessions', 0777, true) && !is_dir(DATA_DIR . '/sessions')) {
     throw new RuntimeException('Cannot create data directory');
 }

@@ -79,9 +79,11 @@ check(is_uuid($first) && $first !== $user['uuid'] && source_user($first) === $us
 check(source_user(new_uuid()) === null && source_user('PC-1') === null, 'Unregistered data source');
 check(Database::users()->query('SELECT typeof(source_id) || length(source_id) || typeof(user_uuid) || length(user_uuid) FROM sources')->fetchColumn() === 'blob16blob16', 'Source UUIDs are 16-byte BLOBs');
 
+// The local date and time in the default time zone as the activity keeps it (YmdHis), for the expected values.
+$local = fn(string $datetime): int => (int)(new DateTimeImmutable($datetime))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('YmdHis');
 $rows = Otlp::decode(payload(strtoupper($first), 'PC-1', '1789605300000000000', 4, 2, 0.125), 'application/json; charset=utf-8');
 check(count($rows) === 1, 'JSON row count');
-check($rows[0]['source_id'] === $first && $rows[0]['host_name'] === 'PC-1' && $rows[0]['datetime'] === 20260917093500, 'JSON values');
+check($rows[0]['source_id'] === $first && $rows[0]['host_name'] === 'PC-1' && $rows[0]['datetime'] === $local('@1789605300'), 'JSON values');
 check($rows[0]['key_samples'] === 4 && $rows[0]['other_samples'] === 2 && $rows[0]['cpu_max'] === 0.125, 'JSON metrics');
 check($rows[0]['codex_active'] === null && $rows[0]['claude_active'] === null && $rows[0]['active'] === 1, 'Input without agent metrics');
 $agent = Otlp::decode(payload($first, 'PC-1', '1789602000000000000', 0, 0, null, 1, 0), 'application/json')[0];
@@ -104,25 +106,25 @@ save_activity(Otlp::decode(payload($first, 'PC-1B', '1789605420000000000', 0, 0,
 $sources = user_sources($user['uuid']);
 check(count($sources) === 2 && array_column($sources, 'host_name', 'source_id') == [$first => 'PC-1B', $second => null], 'Latest host name per data source');
 
-$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:40:00'))->getTimestamp());
+$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:40:00+09:00'))->getTimestamp());
 check(count($summary['buckets']) === 4 && $summary['hours'] === 1 && $summary['bucketMinutes'] === 15, 'Summary blocks');
 $latest = $summary['buckets'][3];
 check($latest['keySamples'] === 8 && $latest['otherSamples'] === 3, 'Data sources combined');
 check($latest['activeCount'] === 2 && !array_key_exists('active', $latest), 'Active minutes of a block');
 check($latest['cpuMax'] === 0.5 && $latest['memoryMax'] === null && $latest['storageMax'] === null, 'Summary maximums');
 check($latest['codexActive'] === null && $latest['claudeActive'] === null, 'Summary activity without agent data');
-$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:35:30'))->getTimestamp());
+$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:35:30+09:00'))->getTimestamp());
 check($summary['buckets'][3]['keySamples'] === 5, 'Rows after the end of the period are left out');
 save_activity([$agent, $idle]);
-check($db->query("SELECT group_concat(active || ':' || codex_active || ':' || claude_active) FROM activity WHERE datetime < 20260917090000")->fetchColumn() === '1:1:0,0:0:0', 'Agent columns');
+check($db->query("SELECT group_concat(active || ':' || codex_active || ':' || claude_active) FROM activity WHERE datetime < " . $local('2026-09-17 09:00:00+09:00'))->fetchColumn() === '1:1:0,0:0:0', 'Agent columns');
 // A data source that does not record the input sends no input metrics.
 $noInput = Otlp::decode(payload($first, 'PC-1', '1789598400000000000', null, null, 0.25, 1), 'application/json');
 check($noInput[0]['key_samples'] === null && $noInput[0]['other_samples'] === null && $noInput[0]['active'] === 1, 'Row without input metrics');
 save_activity($noInput);
 check($db->query('SELECT typeof(key_samples) || typeof(other_samples) || active FROM activity WHERE datetime = ' . $noInput[0]['datetime'])->fetchColumn() === 'nullnull1', 'Row without input metrics is saved');
-$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 07:44:00'))->getTimestamp());
+$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 07:44:00+09:00'))->getTimestamp());
 check($summary['buckets'][3]['keySamples'] === 0 && $summary['buckets'][3]['activeCount'] === 1 && $summary['buckets'][3]['codexActive'] === true, 'Summary of a row without input metrics');
-$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 08:50:00'))->getTimestamp());
+$summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 08:50:00+09:00'))->getTimestamp());
 $block = $summary['buckets'][2];
 check($block['activeCount'] === 1 && $block['keySamples'] === 0 && $block['codexActive'] === true && $block['claudeActive'] === false, 'Summary activity from a message');
 ob_start();
