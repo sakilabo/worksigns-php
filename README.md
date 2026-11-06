@@ -9,11 +9,11 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 - PHP拡張：PDO SQLite
 - PHPからメールを送信できること
 
-リポジトリの配置は、公開サーバーの配置と同じです。リポジトリのルートが公開フォルダ（エックスサーバーのFTPルート）に対応し、`index.php`、`.htaccess`、`favicon.ico`、`page`、`assets`、`download`、`src`、`data` をそのままの位置で置きます。`data` はPHPプロセスが書き込める状態にします。`tests`、`README.md`、`LICENSE`、`.vscode` は公開サーバーへ置きません。
+リポジトリのルートが公開フォルダ（エックスサーバーのFTPルート）に対応し、全てのファイルをそのままの位置で置きます。公開フォルダへ `git clone` して配置することもできます。`data` はPHPプロセスが書き込める状態にします（`data/sessions` はPHPが作ります）。
 
 ## 画面とエンドポイント
 
-`index.php` がルーターです。`.htaccess` は実在しないパスの要求を `index.php` へ渡し、`index.php` がパスと同じ名前の `page/` のファイルを読み込みます。`/` は `page/index.php` です。対応するファイルがなければ404です。
+`index.php` がルーターです。`.htaccess` は、`.` で始まるパス（`.git`・`.vscode` など。`.well-known` を除く）と、`data`・`src`・`page`・`tests` の下への要求を 403 にし（`src`・`page` は `index.php` が読み込むもので、直接は返さない）、実在しないパスの要求を `index.php` へ渡し、`index.php` がパスと同じ名前の `page/` のファイルを読み込みます。`/` は `page/index.php` です。対応するファイルがなければ404です。
 
 - `page/index.php`
   - `GET /`：ログイン（メールアドレスの入力）

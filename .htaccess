@@ -1,8 +1,10 @@
 DirectoryIndex index.php
 
 RewriteEngine On
-# The data, the sources and the pages are not served, index.php reads them.
-RewriteRule ^(data|src|page)(/|$) - [F,L]
+# The paths that start with a dot (.git, .vscode and the others), the data, the sources, the pages and the tests are not served.
+# index.php reads the sources and the pages. .well-known is served for the certificates.
+RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+RewriteRule ^(data|src|page|tests)(/|$) - [F,L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [QSA,L]
