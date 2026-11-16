@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-11-16
+
+### Changed
+
+- The activity graph fades at an edge when it continues to that side, to show that it scrolls sideways.
+- The times are saved, summed up and shown in the default time zone of PHP. It was fixed to Asia/Tokyo.
+- All files of the repository can be placed as they are, also with `git clone`. `.htaccess` rejects the paths that begin with `.` (except `.well-known`) and `tests` with 403.
+
+### Fixed
+
+- The files under `data`, `src` and `page` were served. `.htaccess` rejects them with 403 now.
+- The rows of the activity graph were not aligned to the hours.
+
 ## [0.5.1] - 2026-10-12
 
 ### Fixed

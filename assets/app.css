@@ -101,6 +101,38 @@ button {
     line-height: 1.8;
 }
 
+.activity-fade {
+    position: relative;
+}
+
+.activity-fade::before,
+.activity-fade::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 56px;
+    z-index: 3;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .15s;
+}
+
+.activity-fade::before {
+    left: 0;
+    background: linear-gradient(to right, #1a2329, rgba(26, 35, 41, 0));
+}
+
+.activity-fade::after {
+    right: 0;
+    background: linear-gradient(to left, #1a2329, rgba(26, 35, 41, 0));
+}
+
+.activity-fade.more-left::before,
+.activity-fade.more-right::after {
+    opacity: 1;
+}
+
 .activity-scroll {
     overflow-x: auto;
 }

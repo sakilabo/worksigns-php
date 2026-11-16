@@ -34,6 +34,14 @@
     }
     const last=document.createElement('span'); last.className='activity-label activity-label-end'; last.textContent=label(rowEnd); line.append(last); grid.append(line);
   }
+  // The fades at the edges show that the graph continues to that side.
+  const scroll = root.querySelector('[data-scroll]');
+  const fade = () => {
+    scroll.parentElement.classList.toggle('more-left', scroll.scrollLeft > 1);
+    scroll.parentElement.classList.toggle('more-right', scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1);
+  };
+  scroll.addEventListener('scroll', fade, {passive:true});
+  new ResizeObserver(fade).observe(scroll);
   const hours=result.buckets.length*result.bucketMinutes/60;
   root.querySelector('[data-detail]').textContent=`${hours}時間 · ${result.bucketMinutes}分単位 · 区画を選ぶと集計値を確認できます`;
 })();
