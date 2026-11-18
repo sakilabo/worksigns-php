@@ -43,6 +43,9 @@ try {
     print_error('処理を完了できませんでした。');
 }
 $body = ob_get_clean();
+$quasarPage = isset($homePage) ? 'home' : (isset($loginPage) ? 'login' : null);
+$publicPage = isset($loginPage) || isset($apiPage);
+$pageClass = isset($homePage) ? 'work-home-page' : ($publicPage ? 'work-public-page' : '');
 ?>
 <!doctype html>
 <html lang="ja">
@@ -50,22 +53,27 @@ $body = ob_get_clean();
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Work Signs</title>
+    <title><?= isset($apiPage) ? 'API 説明 | Work Signs' : 'Work Signs' ?></title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <?php if (isset($homePage)): ?>
+    <?php if ($quasarPage !== null): ?>
         <link rel="stylesheet" href="/assets/vendor/quasar-2.35.3/quasar.prod.css">
     <?php endif; ?>
     <link rel="stylesheet" href="/assets/app.css">
+    <?php if ($publicPage): ?>
+        <link rel="stylesheet" href="/assets/public.css">
+    <?php endif; ?>
     <?php if (isset($homePage)): ?>
         <link rel="stylesheet" href="/assets/home.css">
+    <?php endif; ?>
+    <?php if ($quasarPage !== null): ?>
         <script src="/assets/vendor/vue-3.5.45/vue.global.prod.js" defer></script>
         <script src="/assets/vendor/quasar-2.35.3/quasar.umd.prod.js" defer></script>
-        <script src="/assets/home.js" defer></script>
+        <script src="/assets/<?= h($quasarPage) ?>.js" defer></script>
     <?php endif; ?>
     <script src="/assets/app.js" defer></script>
 </head>
 
-<body class="<?= isset($homePage) ? 'work-home-page' : '' ?>">
+<body class="<?= h($pageClass) ?>">
     <?= $body ?>
 </body>
 

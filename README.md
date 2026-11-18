@@ -16,7 +16,7 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 `index.php` がルーターです。`.htaccess` は、`.` で始まるパス（`.git`・`.vscode` など。`.well-known` を除く）と、`data`・`src`・`page`・`tests` の下への要求を 403 にし（`src`・`page` は `index.php` が読み込むもので、直接は返さない）、実在しないパスの要求を `index.php` へ渡し、`index.php` がパスと同じ名前の `page/` のファイルを読み込みます。`/` は `page/index.php` です。対応するファイルがなければ404です。
 
 - `page/index.php`
-  - `GET /`：ログイン（メールアドレスの入力）
+  - `GET /`：ログイン（メールアドレスの入力）、アプリダウンロード・API 説明・プライバシーポリシーへの案内。Vue と Quasar で描画する
   - `POST /`：ログインURLのメール送信。未登録のメールアドレスはユーザーを追加。同じページに結果を表示
   - ログイン済みの場合は `/home` へ移る
 - `page/login.php`
@@ -26,6 +26,8 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 - `page/home.php`
   - `GET /home`：認証済み画面（公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、データソースID、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
   - `POST /home`：公開設定の変更
+- `page/api.php`
+  - `GET /api`：計測値の送信方法とアクティビティの取得方法。ログインは不要。トップページと `/home` からリンクする
 - `page/activity.php`
   - `GET /activity?{UUID}`：公開ページ
 - `page/sources.php`
