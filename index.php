@@ -52,11 +52,20 @@ $body = ob_get_clean();
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Work Signs</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
+    <?php if (isset($homePage)): ?>
+        <link rel="stylesheet" href="/assets/vendor/quasar-2.35.3/quasar.prod.css">
+    <?php endif; ?>
     <link rel="stylesheet" href="/assets/app.css">
+    <?php if (isset($homePage)): ?>
+        <link rel="stylesheet" href="/assets/home.css">
+        <script src="/assets/vendor/vue-3.5.45/vue.global.prod.js" defer></script>
+        <script src="/assets/vendor/quasar-2.35.3/quasar.umd.prod.js" defer></script>
+        <script src="/assets/home.js" defer></script>
+    <?php endif; ?>
     <script src="/assets/app.js" defer></script>
 </head>
 
-<body>
+<body class="<?= isset($homePage) ? 'work-home-page' : '' ?>">
     <?= $body ?>
 </body>
 

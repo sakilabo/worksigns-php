@@ -24,7 +24,7 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 - `page/logout.php`
   - `POST /logout`：ログアウト。`/` へ移る
 - `page/home.php`
-  - `GET /home`：認証済み画面（公開設定、公開URL、アクティビティグラフ、データソースID、ログアウトボタン）
+  - `GET /home`：認証済み画面（公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、データソースID、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
   - `POST /home`：公開設定の変更
 - `page/activity.php`
   - `GET /activity?{UUID}`：公開ページ
