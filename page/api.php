@@ -24,7 +24,7 @@ $apiPage = true;
         <p>同じデータソースの同じ分に属するデータ点には、すべて同じ <code>timeUnixNano</code> を使ってください。メトリクスごとに <code>gauge.dataPoints</code> を設け、値は <code>asDouble</code> に数値で入れます。複数分の値をまとめて送れます。</p>
 
         <h3>エージェントの活動</h3>
-        <p><code>worksigns.agents.active</code> に、エージェントの種類ごとに1件ずつデータ点を入れます。データ点の <code>attributes</code> に <code>agent.name</code> を文字列で指定し、活動があれば <code>1</code>、計測して活動がなければ <code>0</code> を送ります。未計測の種類のデータ点は省略します。任意の種類の名前を指定できます。どれか1種類でも活動があれば、その分は活動ありとして集計されます。</p>
+        <p><code>worksigns.agents.active</code> に、エージェントの種類ごとに1件ずつデータ点を入れます。データ点の <code>attributes</code> に <code>agent.name</code> を文字列で指定し、活動があれば <code>1</code> 以上の数値（数値は問いません）、計測して活動がなければ <code>0</code> を送ります。<code>true</code>・<code>false</code> も使え、値のない <code>null</code> は <code>0</code> と同じです。未計測の種類のデータ点は省略します。任意の種類の名前を指定できます。どれか1種類でも活動があれば、その分は活動ありとして集計されます。</p>
 
         <h3>JSON の例</h3>
         <p>例の UUID を発行済みのデータソース ID に、時刻を計測対象の時刻に置き換えてください。</p>

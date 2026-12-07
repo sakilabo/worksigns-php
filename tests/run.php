@@ -154,7 +154,15 @@ $agentRows = Otlp::decode($newPayload, 'application/json');
 check(count($agentRows) === 1 && $agentRows[0]['agents'] === ['codex' => 0, 'claude-code' => 0, 'muse' => 1], 'Several named agents including inactive ones, with priority over legacy metrics');
 check($agentRows[0]['active'] === 1, 'An additional agent counts as activity');
 check(rejected(fn() => Otlp::decode(str_replace('agent.name', 'other.name', $newPayload), 'application/json')), 'Missing agent.name rejected');
-check(rejected(fn() => Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['muse' => 2]), 'application/json')), 'Nonbinary agent value rejected');
+$counted = Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['muse' => 2, 'idle' => 0]), 'application/json');
+check($counted[0]['agents'] === ['muse' => 2, 'idle' => 0] && $counted[0]['active'] === 1, 'An agent value of 1 or more is active whatever the number is');
+check(rejected(fn() => Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['muse' => -1]), 'application/json')), 'A negative agent value is rejected');
+$flags = Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['muse' => true, 'idle' => false]), 'application/json');
+check($flags[0]['agents'] === ['muse' => true, 'idle' => false] && $flags[0]['active'] === 1, 'An agent value of true is active');
+$flags = Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['idle' => false, 'low' => 0.5]), 'application/json');
+check($flags[0]['active'] === 0, 'An agent value of false or less than 1 is not active');
+$flags = Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['idle' => null]), 'application/json');
+check(count($flags) === 1 && $flags[0]['agents'] === ['idle' => null] && $flags[0]['active'] === 0, 'An agent value of null is kept and is the same as 0');
 save_activity($agentRows);
 $agentDb = Database::activity($agentUser);
 check($agentDb->query('SELECT agents FROM activity')->fetchColumn() === '{"codex":0,"claude-code":0,"muse":1}', 'Names and values saved as JSON');
@@ -168,6 +176,16 @@ save_activity(Otlp::decode(payload($source, null, $agentAt, 0, 0, null), 'applic
 check($agentDb->query('SELECT typeof(agents) FROM activity')->fetchColumn() === 'null', 'A minute without agent metrics has no agents');
 save_activity(Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['123' => 1]), 'application/json'));
 check($agentDb->query('SELECT agents FROM activity')->fetchColumn() === '{"123":1}', 'A numeric agent name stays a key of the JSON object');
+save_activity(Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['codex' => 3, 'claude-code' => 0]), 'application/json'));
+$agentSummary = activity_summary($agentUser, 1, 1, 1789605301)['buckets'][0];
+check($agentSummary['activeCount'] === 1 && $agentSummary['codexActive'] === true && $agentSummary['claudeActive'] === false, 'An agent value of 1 or more is read as active');
+save_activity(Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['codex' => false, 'claude-code' => true]), 'application/json'));
+check($agentDb->query('SELECT agents FROM activity')->fetchColumn() === '{"codex":false,"claude-code":true}', 'True and false are saved as they are');
+$agentSummary = activity_summary($agentUser, 1, 1, 1789605301)['buckets'][0];
+check($agentSummary['activeCount'] === 1 && $agentSummary['codexActive'] === false && $agentSummary['claudeActive'] === true, 'True and false are read as active and not active');
+save_activity(Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['codex' => null]), 'application/json'));
+$agentSummary = activity_summary($agentUser, 1, 1, 1789605301)['buckets'][0];
+check($agentSummary['activeCount'] === 0 && $agentSummary['codexActive'] === false && $agentSummary['claudeActive'] === null, 'A null agent value is read as 0');
 
 $protoBytes = static function (int $field, string $body): string {
     $length = strlen($body);

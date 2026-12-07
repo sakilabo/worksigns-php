@@ -311,8 +311,8 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
         // Null as long as no data source of the block has reported the application.
         $agents = $row['agents'] === null ? [] : json_decode($row['agents'], true, 2, JSON_THROW_ON_ERROR);
         foreach (['codex' => 'codexActive', 'claude-code' => 'claudeActive'] as $name => $field) {
-            $value = $agents[$name] ?? null;
-            if ($value !== null) $buckets[$start][$field] = $buckets[$start][$field] === true || (int)$value === 1;
+            // A null value of a reported agent is the same as 0.
+            if (array_key_exists($name, $agents)) $buckets[$start][$field] = $buckets[$start][$field] === true || agent_active($agents[$name]);
         }
         $buckets[$start]['keySamples'] += (int)$row['key_samples'];
         $buckets[$start]['otherSamples'] += (int)$row['other_samples'];
@@ -427,6 +427,12 @@ function delete_old_activity(string $uuid, ?int $now = null): int
     $statement->bindValue(1, $expired, PDO::PARAM_INT);
     $statement->execute();
     return $statement->rowCount();
+}
+
+// Whether the value of an agent in activity.agents is active: true, or a number of 1 or more whatever the number is. False and null (the same as 0) are not.
+function agent_active(mixed $value): bool
+{
+    return $value === true || (!is_bool($value) && is_numeric($value) && $value >= 1);
 }
 
 // Saves the rows of Otlp::decode. Every data source must be registered, otherwise nothing is saved.

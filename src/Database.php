@@ -46,7 +46,7 @@ final class Database
                 'key_samples INTEGER, other_samples INTEGER, ' .
                 'cpu_max REAL, memory_max REAL, storage_max REAL, ' .
                 'active INTEGER NOT NULL, ' .
-                // The activity of the agents as the JSON object of the agent names and 0 or 1, null without them.
+                // The activity of the agents as the JSON object of the agent names and true, false, null (the same as 0) or the numbers of 0 or more, active with true or 1 or more, null without them.
                 'agents TEXT, ' .
                 'PRIMARY KEY(datetime, source_id)) WITHOUT ROWID'
         );

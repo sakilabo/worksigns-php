@@ -45,7 +45,8 @@ final class Otlp
                     if ($field === null && !$isAgents) continue;
                     foreach ($metric['gauge']['dataPoints'] ?? [] as $point) {
                         $value = $point['asDouble'] ?? ($isAgents ? ($point['asInt'] ?? null) : null);
-                        if (!isset($point['timeUnixNano']) || $value === null) continue;
+                        // A point of an agent without a value is null, the same as 0.
+                        if (!isset($point['timeUnixNano']) || ($value === null && !$isAgents)) continue;
                         $agent = $isAgents ? self::agentName(self::attributesFromJson($point['attributes'] ?? [])) : null;
                         self::addPoint($result, $source, $host, (string)$point['timeUnixNano'], $field, $value, $agent);
                     }
@@ -93,7 +94,7 @@ final class Otlp
                                 $pointAttributes[$key] = $text;
                             }
                         }
-                        if ($time !== null && $number !== null) {
+                        if ($time !== null && ($number !== null || $isAgents)) {
                             $nano = unpack('Pvalue', $time)['value'];
                             $agent = $isAgents ? self::agentName($pointAttributes) : null;
                             self::addPoint($result, $source, $host, (string)$nano, $field, $number, $agent);
@@ -179,10 +180,12 @@ final class Otlp
             ];
         }
         if ($agent !== null) {
-            if (!in_array($value, [0, 1, 0.0, 1.0, '0', '1'], true)) {
-                throw new InvalidArgumentException('Agent activity must be 0 or 1');
+            // The value of an agent is true, false, null (the same as 0) or a number of 0 or more.
+            // It is active when it is true or 1 or more whatever the number is.
+            if ($value !== null && !is_bool($value) && (!is_numeric($value) || !is_finite((float)$value) || (float)$value < 0)) {
+                throw new InvalidArgumentException('Agent activity must be true, false, null or a number of 0 or more');
             }
-            $result[$key]['agents'][$agent] = (int)$value;
+            $result[$key]['agents'][$agent] = $value === null || is_bool($value) ? $value : ((float)$value == (int)$value ? (int)$value : (float)$value);
         } else {
             $result[$key][$field] = str_ends_with($field, '_max') ? (float)$value : (int)$value;
         }
@@ -196,7 +199,7 @@ final class Otlp
                 if ($row[$field] === 0 || $row[$field] === 1) $row['agents'][$name] ??= $row[$field];
                 unset($row[$field]);
             }
-            $row['active'] = $row['key_samples'] > 0 || $row['other_samples'] > 0 || in_array(1, $row['agents'], true) ? 1 : 0;
+            $row['active'] = $row['key_samples'] > 0 || $row['other_samples'] > 0 || array_filter($row['agents'], 'agent_active') !== [] ? 1 : 0;
         }
         unset($row);
         return array_values($result);

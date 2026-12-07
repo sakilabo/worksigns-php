@@ -62,7 +62,7 @@ OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで�
 - `data/users.sqlite`：`users` 表（メールアドレス、ログインUUID、公開設定、作成日時、ワンタイムコード、ワンタイムコードの有効期限、最終ログイン日時）と `sources` 表（データソースID、ログインUUID、作成日時、有効と無効）。
 - `data/{ログインUUID}.sqlite`：そのログインに属するデータソースの記録。`activity` 表の主キーは `(datetime, source_id)`、索引 `activity_source` は `(source_id, datetime)` で、`datetime` はローカル日時の `yyyyMMddHHmmss` 整数です。同じ日時・同じデータソースの再送は上書きします。
 - `activity` 表の `key_samples`・`other_samples`：入力ありと判定した計測回数。クライアントが送らない場合（入力イベントを記録しない設定、Codex・Claude Codeの値だけの行）はNULLです。
-- `activity` 表の `agents`：エージェントの活動。エージェントの名前と 0 または 1 の JSON オブジェクト（例 `{"codex":1,"claude-code":0}`）です。送信形式は Gauge `worksigns.agents.active` とデータ点の `agent.name` 属性です。従来形式の Codex・Claude Code の送信も受理し、`codex`・`claude-code` として保存します。エージェントのメトリクスがない行はNULLです。
+- `activity` 表の `agents`：エージェントの活動。エージェントの名前と値の JSON オブジェクト（例 `{"codex":1,"claude-code":0}`）です。値は 1 以上の数値（数値は問わない）か `true` なら活動あり、0、1 未満の数値、`false`、`null`（0 と同じ）なら活動なしです。送信形式は Gauge `worksigns.agents.active` とデータ点の `agent.name` 属性です。従来形式の Codex・Claude Code の送信も受理し、`codex`・`claude-code` として保存します。エージェントのメトリクスがない行はNULLです。
 - `activity` 表の `active`：入力（キーまたはその他）があるか、いずれかのエージェントに活動があれば1、なければ0です。取得 API の応答項目は従来どおりです。
 - UUIDの列は16バイトのBLOBです。
 
