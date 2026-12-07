@@ -22,3 +22,22 @@ function print_activity_graph(string $uuid, int $hours, int $blocksPerHour): voi
     </section>
 <?php
 }
+
+// Prints the activity by the day of the week and the time of the day of the login UUID as a heat map, the days of the week in the rows and the time in the columns. assets/app.js draws it.
+function print_activity_week(string $uuid): void
+{
+    $summary = activity_week_summary($uuid);
+?>
+    <section class="activity-week" aria-labelledby="activity-week-heading">
+        <h2 id="activity-week-heading">曜日と時間帯の統計</h2>
+        <p class="activity-note">直近の記録から<?= $summary['hours'] ?>時間 · 30分あたりの平均の活動分数 · <?= h($summary['timeZone']) ?></p>
+        <div class="activity-scroll">
+            <div class="week-grid" data-week-grid></div>
+        </div>
+        <p class="activity-note" data-week-detail aria-live="polite"></p>
+        <script type="application/json" data-activity-week>
+            <?= json_encode($summary, JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>
+        </script>
+    </section>
+<?php
+}

@@ -23,13 +23,15 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
   - `GET /login?{ワンタイムコード}`：ログイン。ログイン後は `/home` へ移る
 - `page/logout.php`
   - `POST /logout`：ログアウト。`/` へ移る
+- `page/privacy.php`
+  - `GET /privacy`：プライバシーポリシー。`/` のページからリンクする
 - `page/home.php`
-  - `GET /home`：認証済み画面（公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、データソースID、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
+  - `GET /home`：認証済み画面（Windows アプリのダウンロードページへのリンク、公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、曜日と時間帯の統計、データソースID、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
   - `POST /home`：公開設定の変更
 - `page/api.php`
   - `GET /api`：計測値の送信方法とアクティビティの取得方法。ログインは不要。トップページと `/home` からリンクする
 - `page/activity.php`
-  - `GET /activity?{UUID}`：公開ページ
+  - `GET /activity?{UUID}`：公開ページ（アクティビティグラフ、曜日と時間帯の統計）
 - `page/sources.php`
   - `POST /sources`：データソースIDの発行
 - `page/v1/metrics.php`
@@ -38,7 +40,7 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
   - `GET /v1/activity?{UUID}`：公開しているユーザーのアクティビティのJSON。API
 - `index.php`：ルーター。パスから `page/` のファイルを決め、パスを検査する（見つからなければ404）。ここまでがAPIとページで共通。`$apiPrefixes`（`['/v1']`）のパスはAPIで、ファイルを実行して終了する。それ以外はページで、出力をHTMLの文書（`<!doctype html>` から `</html>`、ここに1つだけ書く）に入れて返す。ページのエラーは、ファイルが `http_response_code()` でステータスを設定し、`print_error()` でエラーの文言を出力する。APIのエラーは、APIのファイルが自分で応答する。ページがHTMLを出さずに応答するとき（リダイレクト）は、ページが `exit` で終わる
 - `src/bootstrap.php`：`index.php` が読み込む。定数、セッションの設定、ユーザー・データソース・集計・ログインの関数
-- `src/graph.php`：アクティビティグラフを出力する関数 `print_activity_graph()`。`/home` と `/activity` が呼ぶ
+- `src/graph.php`：アクティビティグラフを出力する関数 `print_activity_graph()` と、曜日と時間帯の統計のヒートマップを出力する関数 `print_activity_week()`。`/home` と `/activity` が呼ぶ
 
 ルートの直下のPHPは `index.php` だけです。関数の定義は `src`、ページは `page` に置きます。
 
@@ -55,8 +57,9 @@ OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで�
 - `data/users.sqlite`：`users` 表（メールアドレス、ログインUUID、公開設定、作成日時、ワンタイムコード、ワンタイムコードの有効期限、最終ログイン日時）と `sources` 表（データソースID、ログインUUID、作成日時）。
 - `data/{ログインUUID}.sqlite`：そのログインに属するデータソースの記録。`activity` 表の主キーは `(datetime, source_id)` で、`datetime` はローカル日時の `yyyyMMddHHmmss` 整数です。同じ日時・同じデータソースの再送は上書きします。
 - `activity` 表の `key_samples`・`other_samples`：入力ありと判定した計測回数。クライアントが送らない場合（入力イベントを記録しない設定、Codex・Claude Codeの値だけの行）はNULLです。
-- `activity` 表の `codex_active`・`claude_active`：その分にCodex・Claude Codeへの発言があれば1、なければ0。クライアントが送らない場合はNULLです。
-- `activity` 表の `active`：その分にアクティビティがあれば1、なければ0。入力（キーまたはその他）があるか、CodexまたはClaude Codeへの発言がある場合に1です。集計はこの列を読むので、測定値の内容を解釈しません。
+- `activity` 表の `agents`：エージェントの活動。エージェントの名前と 0 または 1 の JSON オブジェクト（例 `{"codex":1,"claude-code":0}`）です。送信形式は Gauge `worksigns.agents.active` とデータ点の `agent.name` 属性です。従来形式の Codex・Claude Code の送信も受理し、`codex`・`claude-code` として保存します。エージェントのメトリクスがない行はNULLです。
+- `activity` 表の `codex_active`・`claude_active`：`agents` の導入前の行の、Codex・Claude Codeへの発言の有無。新しい行には書き込みません（NULL）。取得 API は、`agents` がNULLの行だけこの2列を読みます。
+- `activity` 表の `active`：入力（キーまたはその他）があるか、いずれかのエージェントに活動があれば1、なければ0です。取得 API の応答項目は従来どおりです。
 - `source_host` ビュー：データソースごとの最新のPC名。
 - UUIDの列は16バイトのBLOBです。
 

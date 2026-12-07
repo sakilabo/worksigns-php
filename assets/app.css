@@ -87,7 +87,8 @@ button {
     color: #fff;
 }
 
-.activity {
+.activity,
+.activity-week {
     margin-top: 38px;
     background: #1a2329;
     border: 1px solid #2b393f;
@@ -195,6 +196,36 @@ button {
     z-index: 2;
 }
 
+.week-grid {
+    display: grid;
+    gap: 1px;
+    min-width: 760px;
+    margin: 16px 0;
+}
+
+.week-row {
+    display: grid;
+    grid-template-columns: 32px repeat(var(--week-slots), minmax(12px, 1fr));
+    gap: 0;
+    align-items: center;
+}
+
+.week-hour {
+    font-size: 10px;
+    color: #a8b7bd;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+}
+
+.week-cell {
+    aspect-ratio: 1;
+}
+
+.week-cell:focus {
+    outline: 2px solid #e5ebed;
+    outline-offset: -2px;
+}
+
 .activity-hour {
     position: absolute;
     inset: 0;
@@ -218,7 +249,8 @@ button {
     }
 
     .card,
-    .activity {
+    .activity,
+    .activity-week {
         padding: 16px
     }
 }

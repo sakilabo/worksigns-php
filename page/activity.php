@@ -15,3 +15,4 @@ $blocksPerHour = blocks_per_hour(filter_input(INPUT_GET, 'b', FILTER_VALIDATE_IN
 ?>
 <h1>Work Signs</h1>
 <?php print_activity_graph($uuid, $hours, $blocksPerHour) ?>
+<?php print_activity_week($uuid) ?>

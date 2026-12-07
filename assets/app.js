@@ -45,3 +45,46 @@
   const hours=result.buckets.length*result.bucketMinutes/60;
   root.querySelector('[data-detail]').textContent=`${hours}時間 · ${result.bucketMinutes}分単位 · 区画を選ぶと集計値を確認できます`;
 })();
+(() => {
+  // The heat map of the activity, the days of the week in the rows and the time of the day in the columns, 30 minutes a column.
+  // Each cell is the average of the active minutes in the slot, and its color is relative to the largest average.
+  const root = document.querySelector('.activity-week');
+  if (!root) return;
+  const result = JSON.parse(root.querySelector('[data-activity-week]').textContent);
+  const grid = root.querySelector('[data-week-grid]');
+  const detail = root.querySelector('[data-week-detail]');
+  const names = ['日', '月', '火', '水', '木', '金', '土'];
+  const slots = 1440 / result.slotMinutes;
+  const average = (day, slot) => result.counts[day][slot] ? result.minutes[day][slot] / result.counts[day][slot] : 0;
+  const time = slot => { const minutes = slot * result.slotMinutes; return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`; };
+  let max = 0;
+  for (let day = 0; day < 7; day++) for (let slot = 0; slot < slots; slot++) max = Math.max(max, average(day, slot));
+  const low = [40, 52, 58], high = [86, 173, 124];
+  const color = ratio => `rgb(${low.map((value, i) => Math.round(value + (high[i] - value) * ratio)).join(',')})`;
+  grid.style.setProperty('--week-slots', slots);
+  const head = document.createElement('div'); head.className = 'week-row';
+  head.append(document.createElement('span'));
+  const perHour = 60 / result.slotMinutes;
+  for (let slot = 0; slot < slots; slot += perHour) {
+    const label = document.createElement('span'); label.className = 'week-hour'; label.style.gridColumn = `span ${perHour}`;
+    label.textContent = String(slot / perHour); head.append(label);
+  }
+  grid.append(head);
+  for (const day of [1, 2, 3, 4, 5, 6, 0]) {
+    const line = document.createElement('div'); line.className = 'week-row';
+    const label = document.createElement('span'); label.className = 'activity-label'; label.textContent = names[day]; line.append(label);
+    for (let slot = 0; slot < slots; slot++) {
+      const value = average(day, slot);
+      const cell = document.createElement('span'); cell.className = 'week-cell';
+      cell.style.background = color(max > 0 ? value / max : 0);
+      const description = `${names[day]}曜 ${time(slot)}〜${time(slot + 1)} · 平均 ${value.toFixed(1)}分 · ${result.minutes[day][slot]}分 / ${result.counts[day][slot]}回`;
+      cell.title = description; cell.tabIndex = 0; cell.setAttribute('role', 'img'); cell.setAttribute('aria-label', description);
+      cell.addEventListener('focus', () => detail.textContent = description);
+      cell.addEventListener('click', () => detail.textContent = description);
+      line.append(cell);
+    }
+    grid.append(line);
+  }
+  const period = value => new Intl.DateTimeFormat('ja-JP', {timeZone:result.timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value));
+  detail.textContent = (result.from ? `${period(result.from)}〜${period(result.to)} · ` : '') + `${result.slotMinutes}分単位 · 最大 ${max.toFixed(1)}分 · セルを選ぶと平均と合計を確認できます`;
+})();

@@ -46,6 +46,8 @@ final class Database
                 'cpu_max REAL, memory_max REAL, storage_max REAL, ' .
                 'codex_active INTEGER, claude_active INTEGER, ' .
                 'active INTEGER NOT NULL, ' .
+                // The activity of the agents as the JSON object of the agent names and 0 or 1, null without them.
+                'agents TEXT, ' .
                 'PRIMARY KEY(datetime, source_id)) WITHOUT ROWID'
         );
         // With max() SQLite takes the other columns from the row that holds the maximum.

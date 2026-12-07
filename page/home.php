@@ -23,6 +23,7 @@ $links = [
 ];
 ob_start();
 print_activity_graph($uuid, $hours, $blocksPerHour);
+print_activity_week($uuid);
 $graph = ob_get_clean();
 $homeData = json_encode([
     'activityPublic' => (int)$user['activity_public'] === 1,
@@ -43,6 +44,7 @@ $homePage = true;
         <header class="work-home-heading">
             <h1>Work Signs</h1>
             <div class="work-home-actions">
+                <q-btn outline no-caps color="teal-3" href="/download/" label="Windows アプリをダウンロード"></q-btn>
                 <q-btn flat no-caps color="teal-3" href="/api" label="API 説明"></q-btn>
                 <form method="post" action="/logout">
                     <q-btn outline no-caps color="teal-3" type="submit" label="ログアウト"></q-btn>

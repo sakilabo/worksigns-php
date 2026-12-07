@@ -7,6 +7,9 @@ if (!defined('DATA_DIR')) define('DATA_DIR', ROOT_DIR . '/data');
 
 const BASE_URL = 'https://worksigns.sakilabo.jp';
 
+// The activity is kept for 180 days. Older records are deleted when the records of the user are saved.
+const ACTIVITY_RETENTION_DAYS = 180;
+
 // The login lasts 10 days from the last access.
 const LOGIN_SECONDS = 864000;
 
@@ -254,7 +257,7 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
     // activeCount is the number of active minutes. A minute that is active on several data sources counts once.
     $activeMinutes = [];
     $statement = Database::activity($uuid)->prepare(
-        'SELECT datetime, active, key_samples, other_samples, cpu_max, memory_max, storage_max, codex_active, claude_active ' .
+        'SELECT datetime, active, key_samples, other_samples, cpu_max, memory_max, storage_max, codex_active, claude_active, agents ' .
             'FROM activity WHERE datetime BETWEEN ? AND ?'
     );
     $statement->execute([(int)date('YmdHis', $firstStart), (int)date('YmdHis', $now)]);
@@ -275,8 +278,11 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
             }
         }
         // Null as long as no data source of the block has reported the application.
-        foreach (['codex_active' => 'codexActive', 'claude_active' => 'claudeActive'] as $column => $field) {
-            if ($row[$column] !== null) $buckets[$start][$field] = $buckets[$start][$field] === true || (int)$row[$column] === 1;
+        // A row without agents is an older one, which has the activity in the columns of Codex and Claude Code.
+        $agents = $row['agents'] === null ? null : json_decode($row['agents'], true, 2, JSON_THROW_ON_ERROR);
+        foreach (['codex_active' => ['codex', 'codexActive'], 'claude_active' => ['claude-code', 'claudeActive']] as $column => [$name, $field]) {
+            $value = $agents === null ? $row[$column] : ($agents[$name] ?? null);
+            if ($value !== null) $buckets[$start][$field] = $buckets[$start][$field] === true || (int)$value === 1;
         }
         $buckets[$start]['keySamples'] += (int)$row['key_samples'];
         $buckets[$start]['otherSamples'] += (int)$row['other_samples'];
@@ -298,9 +304,57 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
     ];
 }
 
-// Saves the rows of Otlp::decode. Every data source must be registered, otherwise nothing is saved.
-function save_activity(array $rows): void
+// The activity by the day of the week and the time of the day in 30-minute slots, 48 a day, in the time zone of the server,
+// of the 1344 hours (8 weeks) of 2688 slots that end with the slot of the latest record of the login UUID.
+// minutes has the active minutes for each day of the week (0 is Sunday) and slot, a minute that is active on several data sources counts once.
+// counts has the number of times each slot is in the period, 8 or fewer when the records start later, to make the averages.
+function activity_week_summary(string $uuid): array
 {
+    $hours = 1344;
+    $slotSeconds = 1800;
+    $timeZone = new DateTimeZone(date_default_timezone_get());
+    $minutes = array_fill(0, 7, array_fill(0, 48, 0));
+    $counts = array_fill(0, 7, array_fill(0, 48, 0));
+    $db = Database::activity($uuid);
+    $range = $db->query('SELECT min(datetime) AS first, max(datetime) AS last FROM activity')->fetch();
+    $from = null;
+    $to = null;
+    if ($range['last'] !== null) {
+        $time = fn(int $datetime): int => DateTimeImmutable::createFromFormat('!YmdHis', (string)$datetime, $timeZone)->getTimestamp();
+        $to = intdiv($time((int)$range['last']), $slotSeconds) * $slotSeconds + $slotSeconds;
+        $from = $to - $hours * 3600;
+        $first = intdiv($time((int)$range['first']), $slotSeconds) * $slotSeconds;
+        $statement = $db->prepare(
+            "SELECT strftime('%w', substr(minute, 1, 4) || '-' || substr(minute, 5, 2) || '-' || substr(minute, 7, 2)) AS weekday, " .
+                'CAST(substr(minute, 9, 2) AS INTEGER) * 2 + (CAST(substr(minute, 11, 2) AS INTEGER) >= 30) AS slot, count(*) AS count ' .
+                'FROM (SELECT DISTINCT datetime / 100 AS minute FROM activity WHERE active = 1 AND datetime >= ? AND datetime < ?) GROUP BY weekday, slot'
+        );
+        $statement->execute([(int)date('YmdHis', $from), (int)date('YmdHis', $to)]);
+        foreach ($statement as $row) {
+            $minutes[(int)$row['weekday']][(int)$row['slot']] = (int)$row['count'];
+        }
+        for ($start = max($from, $first); $start < $to; $start += $slotSeconds) {
+            $counts[(int)date('w', $start)][(int)date('G', $start) * 2 + intdiv((int)date('i', $start), 30)]++;
+        }
+    }
+    return [
+        'timeZone' => date_default_timezone_get(),
+        'from' => $from === null ? null : date(DATE_ATOM, $from),
+        'to' => $to === null ? null : date(DATE_ATOM, $to),
+        'hours' => $hours,
+        'slotMinutes' => 30,
+        'counts' => $counts,
+        'minutes' => $minutes,
+    ];
+}
+
+// Saves the rows of Otlp::decode. Every data source must be registered, otherwise nothing is saved.
+// After the rows are saved, the records of the user older than ACTIVITY_RETENTION_DAYS are deleted.
+function save_activity(array $rows, ?int $now = null): void
+{
+    $now ??= time();
+    $expired = (int)(new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone(date_default_timezone_get()))
+        ->modify('-' . ACTIVITY_RETENTION_DAYS . ' days')->format('YmdHis');
     $users = [];
     $rowsByUser = [];
     foreach ($rows as $row) {
@@ -315,13 +369,14 @@ function save_activity(array $rows): void
         $db = Database::activity($uuid);
         $db->beginTransaction();
         try {
+            // The legacy columns of Codex and Claude Code are not written, the activity of the agents is in agents.
             $statement = $db->prepare(
                 'INSERT INTO activity(datetime, source_id, host_name, key_samples, other_samples, cpu_max, memory_max, storage_max, ' .
-                    'codex_active, claude_active, active) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' .
+                    'active, agents) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' .
                     'ON CONFLICT(datetime, source_id) DO UPDATE SET ' .
                     'host_name=excluded.host_name, key_samples=excluded.key_samples, other_samples=excluded.other_samples, ' .
                     'cpu_max=excluded.cpu_max, memory_max=excluded.memory_max, storage_max=excluded.storage_max, ' .
-                    'codex_active=excluded.codex_active, claude_active=excluded.claude_active, active=excluded.active'
+                    'codex_active=NULL, claude_active=NULL, active=excluded.active, agents=excluded.agents'
             );
             foreach ($userRows as $row) {
                 $statement->bindValue(1, $row['datetime'], PDO::PARAM_INT);
@@ -332,9 +387,9 @@ function save_activity(array $rows): void
                 $statement->bindValue(6, $row['cpu_max']);
                 $statement->bindValue(7, $row['memory_max']);
                 $statement->bindValue(8, $row['storage_max']);
-                $statement->bindValue(9, $row['codex_active'], $row['codex_active'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
-                $statement->bindValue(10, $row['claude_active'], $row['claude_active'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
-                $statement->bindValue(11, $row['active'], PDO::PARAM_INT);
+                $statement->bindValue(9, $row['active'], PDO::PARAM_INT);
+                $agents = $row['agents'] === [] ? null : json_encode($row['agents'], JSON_FORCE_OBJECT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+                $statement->bindValue(10, $agents, $agents === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
                 $statement->execute();
             }
             $db->commit();
@@ -342,5 +397,8 @@ function save_activity(array $rows): void
             if ($db->inTransaction()) $db->rollBack();
             throw $error;
         }
+        $delete = $db->prepare('DELETE FROM activity WHERE datetime < ?');
+        $delete->bindValue(1, $expired, PDO::PARAM_INT);
+        $delete->execute();
     }
 }

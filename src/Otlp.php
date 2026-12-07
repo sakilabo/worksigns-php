@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 final class Otlp
 {
+    private const AGENTS_METRIC = 'worksigns.agents.active';
     private const METRICS = [
         'worksigns.input.keyboard.samples' => 'key_samples',
         'worksigns.input.other.samples' => 'other_samples',
@@ -38,11 +39,15 @@ final class Otlp
             [$source, $host] = self::resource(self::attributesFromJson($resourceMetrics['resource']['attributes'] ?? []));
             foreach ($resourceMetrics['scopeMetrics'] ?? [] as $scopeMetrics) {
                 foreach ($scopeMetrics['metrics'] ?? [] as $metric) {
-                    $field = self::METRICS[$metric['name'] ?? ''] ?? null;
-                    if ($field === null) continue;
+                    $name = $metric['name'] ?? '';
+                    $field = self::METRICS[$name] ?? null;
+                    $isAgents = $name === self::AGENTS_METRIC;
+                    if ($field === null && !$isAgents) continue;
                     foreach ($metric['gauge']['dataPoints'] ?? [] as $point) {
-                        if (!isset($point['timeUnixNano'], $point['asDouble'])) continue;
-                        self::addPoint($result, $source, $host, (string)$point['timeUnixNano'], $field, $point['asDouble']);
+                        $value = $point['asDouble'] ?? ($isAgents ? ($point['asInt'] ?? null) : null);
+                        if (!isset($point['timeUnixNano']) || $value === null) continue;
+                        $agent = $isAgents ? self::agentName(self::attributesFromJson($point['attributes'] ?? [])) : null;
+                        self::addPoint($result, $source, $host, (string)$point['timeUnixNano'], $field, $value, $agent);
                     }
                 }
             }
@@ -72,18 +77,26 @@ final class Otlp
                         if ($metricNumber === 5 && $metricWire === 2) $gauge = $value;
                     }
                     $field = self::METRICS[$name] ?? null;
-                    if ($field === null || $gauge === null) continue;
+                    $isAgents = $name === self::AGENTS_METRIC;
+                    if (($field === null && !$isAgents) || $gauge === null) continue;
                     foreach (self::fields($gauge) as [$gaugeNumber, $gaugeWire, $point]) {
                         if ($gaugeNumber !== 1 || $gaugeWire !== 2) continue;
                         $time = null;
                         $number = null;
+                        $pointAttributes = [];
                         foreach (self::fields($point) as [$pointNumber, $pointWire, $value]) {
                             if ($pointNumber === 3 && $pointWire === 1) $time = $value;
                             if ($pointNumber === 4 && $pointWire === 1) $number = unpack('evalue', $value)['value'];
+                            if ($isAgents && $pointNumber === 6 && $pointWire === 1) $number = unpack('Pvalue', $value)['value'];
+                            if ($isAgents && $pointNumber === 7 && $pointWire === 2) {
+                                [$key, $text] = self::attributeFromProtobuf($value);
+                                $pointAttributes[$key] = $text;
+                            }
                         }
                         if ($time !== null && $number !== null) {
                             $nano = unpack('Pvalue', $time)['value'];
-                            self::addPoint($result, $source, $host, (string)$nano, $field, $number);
+                            $agent = $isAgents ? self::agentName($pointAttributes) : null;
+                            self::addPoint($result, $source, $host, (string)$nano, $field, $number, $agent);
                         }
                     }
                 }
@@ -114,22 +127,37 @@ final class Otlp
         $values = [];
         foreach (self::fields($resource) as [$number, $wire, $keyValue]) {
             if ($number !== 1 || $wire !== 2) continue;
-            $key = '';
-            $value = '';
-            foreach (self::fields($keyValue) as [$kvNumber, $kvWire, $part]) {
-                if ($kvNumber === 1 && $kvWire === 2) $key = $part;
-                if ($kvNumber === 2 && $kvWire === 2) {
-                    foreach (self::fields($part) as [$avNumber, $avWire, $text]) {
-                        if ($avNumber === 1 && $avWire === 2) $value = $text;
-                    }
-                }
-            }
+            [$key, $value] = self::attributeFromProtobuf($keyValue);
             $values[$key] = $value;
         }
         return $values;
     }
 
-    private static function addPoint(array &$result, string $source, ?string $host, string $nano, string $field, mixed $value): void
+    private static function attributeFromProtobuf(string $keyValue): array
+    {
+        $key = '';
+        $value = '';
+        foreach (self::fields($keyValue) as [$number, $wire, $part]) {
+            if ($number === 1 && $wire === 2) $key = $part;
+            if ($number === 2 && $wire === 2) {
+                foreach (self::fields($part) as [$valueNumber, $valueWire, $text]) {
+                    if ($valueNumber === 1 && $valueWire === 2) $value = $text;
+                }
+            }
+        }
+        return [$key, $value];
+    }
+
+    private static function agentName(array $attributes): string
+    {
+        $name = $attributes['agent.name'] ?? '';
+        if (trim($name) === '' || preg_match('//u', $name) !== 1) {
+            throw new InvalidArgumentException('Invalid or missing agent.name');
+        }
+        return $name;
+    }
+
+    private static function addPoint(array &$result, string $source, ?string $host, string $nano, ?string $field, mixed $value, ?string $agent): void
     {
         if (!ctype_digit($nano)) throw new InvalidArgumentException('Invalid OTLP timestamp');
         $seconds = intdiv((int)$nano, 1_000_000_000);
@@ -147,17 +175,28 @@ final class Otlp
                 'storage_max' => null,
                 'codex_active' => null,
                 'claude_active' => null,
+                'agents' => [],
             ];
         }
-        $result[$key][$field] = str_ends_with($field, '_max') ? (float)$value : (int)$value;
+        if ($agent !== null) {
+            if (!in_array($value, [0, 1, 0.0, 1.0, '0', '1'], true)) {
+                throw new InvalidArgumentException('Agent activity must be 0 or 1');
+            }
+            $result[$key]['agents'][$agent] = (int)$value;
+        } else {
+            $result[$key][$field] = str_ends_with($field, '_max') ? (float)$value : (int)$value;
+        }
     }
 
     private static function finish(array $result): array
     {
         foreach ($result as &$row) {
-            // The minute had input, or a message to Codex or Claude Code. Readers of the column need not know the metrics.
-            // A metric the data source does not record is absent and stays null.
-            $row['active'] = $row['key_samples'] > 0 || $row['other_samples'] > 0 || $row['codex_active'] === 1 || $row['claude_active'] === 1 ? 1 : 0;
+            // The legacy metrics of Codex and Claude Code are the agents codex and claude-code. The new metric takes precedence.
+            foreach (['codex' => 'codex_active', 'claude-code' => 'claude_active'] as $name => $field) {
+                if ($row[$field] === 0 || $row[$field] === 1) $row['agents'][$name] ??= $row[$field];
+                unset($row[$field]);
+            }
+            $row['active'] = $row['key_samples'] > 0 || $row['other_samples'] > 0 || in_array(1, $row['agents'], true) ? 1 : 0;
         }
         unset($row);
         return array_values($result);

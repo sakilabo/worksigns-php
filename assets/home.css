@@ -39,6 +39,11 @@ body.work-home-page {
     margin: 0;
 }
 
+/* The statistics follow the graph in the same element, with the gap of the page. */
+.work-home .activity-week {
+    margin: 28px 0 0;
+}
+
 .work-home > div,
 .work-home > section,
 .work-home-value {
