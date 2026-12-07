@@ -16,7 +16,7 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 `index.php` がルーターです。`.htaccess` は、`.` で始まるパス（`.git`・`.vscode` など。`.well-known` を除く）と、`data`・`src`・`page`・`tests` の下への要求を 403 にし（`src`・`page` は `index.php` が読み込むもので、直接は返さない）、実在しないパスの要求を `index.php` へ渡し、`index.php` がパスと同じ名前の `page/` のファイルを読み込みます。`/` は `page/index.php` です。対応するファイルがなければ404です。
 
 - `page/index.php`
-  - `GET /`：ログイン（メールアドレスの入力）、アプリダウンロード・API 説明・プライバシーポリシーへの案内。Vue と Quasar で描画する
+  - `GET /`：ログイン（メールアドレスの入力）、ダウンロード・API 説明・プライバシーポリシーへのボタン。Vue と Quasar で描画する
   - `POST /`：ログインURLのメール送信。未登録のメールアドレスはユーザーを追加。同じページに結果を表示
   - ログイン済みの場合は `/home` へ移る
 - `page/login.php`
@@ -26,14 +26,18 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 - `page/privacy.php`
   - `GET /privacy`：プライバシーポリシー。`/` のページからリンクする
 - `page/home.php`
-  - `GET /home`：認証済み画面（Windows アプリのダウンロードページへのリンク、公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、曜日と時間帯の統計、データソースID、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
-  - `POST /home`：公開設定の変更
+  - `GET /home`：認証済み画面（Windows アプリのダウンロードページへのリンク、公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、曜日と時間帯の統計、データソース（データソースID、名前、作成日時、最終送信日時、有効と無効の切替）、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
+  - `POST /home`：公開設定の変更（`activity_public` があれば公開）。JSON（`{"activityPublic": …}`、未ログインは401と `{"error": …}`）で答える。画面はページを読み直さずにトグルを切り替える
 - `page/api.php`
   - `GET /api`：計測値の送信方法とアクティビティの取得方法。ログインは不要。トップページと `/home` からリンクする
 - `page/activity.php`
   - `GET /activity?{UUID}`：公開ページ（アクティビティグラフ、曜日と時間帯の統計）
 - `page/sources.php`
-  - `POST /sources`：データソースIDの発行
+  - `POST /sources`：データソースIDの発行（`/home` へ戻す）。`source_id` があればそのデータソースの有効（`enabled` あり）と無効の切替で、JSON（`{"enabled": …}`、未ログインは401、見つからなければ404と `{"error": …}`）で答える。画面はページを読み直さずにトグルを切り替える
+- `page/export.php`
+  - `GET /export`：ログインのアクティビティの全件を JSON Lines でダウンロードさせる。gzip を受け付けるクライアントには gzip で送る。未ログインは `/` へ移る
+- `page/account.php`
+  - `POST /account`：`email` がアカウントのメールアドレスと一致すれば、アカウントとそのデータソース、`data/{UUID}.sqlite` を削除し、ログアウトする。JSON で答え、画面は `/` へ移る
 - `page/v1/metrics.php`
   - `POST /v1/metrics`：OTLP/HTTP受信。API
 - `page/v1/activity.php`
@@ -41,26 +45,25 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 - `index.php`：ルーター。パスから `page/` のファイルを決め、パスを検査する（見つからなければ404）。ここまでがAPIとページで共通。`$apiPrefixes`（`['/v1']`）のパスはAPIで、ファイルを実行して終了する。それ以外はページで、出力をHTMLの文書（`<!doctype html>` から `</html>`、ここに1つだけ書く）に入れて返す。ページのエラーは、ファイルが `http_response_code()` でステータスを設定し、`print_error()` でエラーの文言を出力する。APIのエラーは、APIのファイルが自分で応答する。ページがHTMLを出さずに応答するとき（リダイレクト）は、ページが `exit` で終わる
 - `src/bootstrap.php`：`index.php` が読み込む。定数、セッションの設定、ユーザー・データソース・集計・ログインの関数
 - `src/graph.php`：アクティビティグラフを出力する関数 `print_activity_graph()` と、曜日と時間帯の統計のヒートマップを出力する関数 `print_activity_week()`。`/home` と `/activity` が呼ぶ
+- `src/cron.php`：定期処理。PHP のコマンドラインで実行し、全てのアカウントの `RETENTION_DAYS`（180日）より前のアクティビティ、データの送信が `RETENTION_DAYS` なかった無効なデータソース、ログインとデータの送信のどちらもない状態が `RETENTION_DAYS` 続いたアカウントとログインコードが期限切れになった一度もログインしていないアカウント、アカウントのない `data/{UUID}.sqlite` を削除する
 
 ルートの直下のPHPは `index.php` だけです。関数の定義は `src`、ページは `page` に置きます。
 
 ログインURLのワンタイムコードはランダムな20文字（英字の大文字・小文字と数字）で、有効期限は10分です。ユーザー1件に1つで、発行すると前のコードは無効になり、ログインに使うと無効になります。メールの送信元は `noreply@sakilabo.jp` です。
 
-ログイン後は、PHPセッションとCookie `uuid` にログインUUIDを記録します。認証済みの画面は両者の一致を確認します。ログインの有効期限は最終アクセスから10日で、認証済みの画面へのアクセスのたびに両方のCookieの期限を延ばします。セッションのファイルは `data/sessions` に保存します。
+ログイン後は、PHPセッションとCookie `uuid` にログインUUIDを記録します。認証済みの画面は両者の一致を確認します。ログインの有効期限は最終アクセスから10日で、認証済みの画面へのアクセスのたびに両方のCookieの期限を延ばし、`users.last_login_at` をその時刻にします。セッションのファイルは `data/sessions` に保存し、期限切れのファイルは `session_start()` の50回に1回の割合で動くPHPのGCが削除します（`gc_divisor` 50）。
 
 ユーザーを識別するログインUUIDと、測定元を識別するデータソースIDは別のUUIDです。データソースIDは認証済み画面で発行し、Work Signsクライアントに入力します。
 
-OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで送信元を識別します。認証ヘッダーは使用しません。発行済みでないデータソースIDと、データソースIDのないリクエストは400で拒否し、何も保存しません。Resource属性 `host.name` のPC名は参考情報として記録に保存します。JSON（`application/json`）とProtobuf（`application/x-protobuf`）を受信します。
+OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで送信元を識別します。認証ヘッダーは使用しません。無効なデータソース（発行済みでないもの、無効にしたもの、ログインUUIDのアカウントがないもの）のIDと、データソースIDのないリクエストは400で拒否し、何も保存しません。Resource属性 `host.name` のPC名は参考情報として記録に保存します。JSON（`application/json`）とProtobuf（`application/x-protobuf`）を受信します。
 
 ## データの保存
 
-- `data/users.sqlite`：`users` 表（メールアドレス、ログインUUID、公開設定、作成日時、ワンタイムコード、ワンタイムコードの有効期限、最終ログイン日時）と `sources` 表（データソースID、ログインUUID、作成日時）。
-- `data/{ログインUUID}.sqlite`：そのログインに属するデータソースの記録。`activity` 表の主キーは `(datetime, source_id)` で、`datetime` はローカル日時の `yyyyMMddHHmmss` 整数です。同じ日時・同じデータソースの再送は上書きします。
+- `data/users.sqlite`：`users` 表（メールアドレス、ログインUUID、公開設定、作成日時、ワンタイムコード、ワンタイムコードの有効期限、最終ログイン日時）と `sources` 表（データソースID、ログインUUID、作成日時、有効と無効）。
+- `data/{ログインUUID}.sqlite`：そのログインに属するデータソースの記録。`activity` 表の主キーは `(datetime, source_id)`、索引 `activity_source` は `(source_id, datetime)` で、`datetime` はローカル日時の `yyyyMMddHHmmss` 整数です。同じ日時・同じデータソースの再送は上書きします。
 - `activity` 表の `key_samples`・`other_samples`：入力ありと判定した計測回数。クライアントが送らない場合（入力イベントを記録しない設定、Codex・Claude Codeの値だけの行）はNULLです。
 - `activity` 表の `agents`：エージェントの活動。エージェントの名前と 0 または 1 の JSON オブジェクト（例 `{"codex":1,"claude-code":0}`）です。送信形式は Gauge `worksigns.agents.active` とデータ点の `agent.name` 属性です。従来形式の Codex・Claude Code の送信も受理し、`codex`・`claude-code` として保存します。エージェントのメトリクスがない行はNULLです。
-- `activity` 表の `codex_active`・`claude_active`：`agents` の導入前の行の、Codex・Claude Codeへの発言の有無。新しい行には書き込みません（NULL）。取得 API は、`agents` がNULLの行だけこの2列を読みます。
 - `activity` 表の `active`：入力（キーまたはその他）があるか、いずれかのエージェントに活動があれば1、なければ0です。取得 API の応答項目は従来どおりです。
-- `source_host` ビュー：データソースごとの最新のPC名。
 - UUIDの列は16バイトのBLOBです。
 
 アクティビティのJSONは、API `GET /v1/activity?{UUID}` が返します。公開しているユーザーだけが対象で、それ以外は404です。`h` で参照時間、`b` で1時間あたりのブロック数を指定します。既定値は `h=72`、`b=4`（1ブロック15分）です。`b` が60を割り切れない場合は、指定値以下で最大の60の約数へ正規化します（例：`b=59` は30）。

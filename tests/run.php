@@ -75,9 +75,11 @@ check(confirm_login() === null, 'No login without the UUID cookie');
 $_COOKIE['uuid'] = new_uuid();
 check(confirm_login() === null, 'No login with another UUID in the cookie');
 $_COOKIE['uuid'] = $user['uuid'];
-check(confirm_login() === $user['uuid'], 'Login with the same UUID in the session and the cookie');
+check(confirm_login(2000) === $user['uuid'], 'Login with the same UUID in the session and the cookie');
+check(Database::users()->query('SELECT last_login_at FROM users')->fetchColumn() === date(DATE_ATOM, 2000), 'The access with the login records the last login time');
 $_SESSION['uuid'] = $_COOKIE['uuid'] = new_uuid();
 check(confirm_login() === null, 'No login of an unknown user');
+check(Database::activity($user['uuid'])->query("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'activity_source'")->fetchColumn() === 'CREATE INDEX activity_source ON activity(source_id, datetime)', 'The index of the data sources');
 check(is_dir(DATA_DIR . '/sessions') && SESSION_OPTIONS['save_path'] === DATA_DIR . '/sessions' && SESSION_OPTIONS['cookie_lifetime'] === 864000, 'Session options');
 
 $first = create_source($user['uuid']);
@@ -112,6 +114,11 @@ check((int)$db->query('SELECT count(*) FROM activity')->fetchColumn() === 2, 'Re
 save_activity(Otlp::decode(payload($first, 'PC-1B', '1789605420000000000', 0, 0, null), 'application/json'));
 $sources = user_sources($user['uuid']);
 check(count($sources) === 2 && array_column($sources, 'host_name', 'source_id') == [$first => 'PC-1B', $second => null], 'Latest host name per data source');
+$unusedSource = create_source($user['uuid']);
+$createdAt = array_column(user_sources($user['uuid']), 'created_at', 'source_id');
+check(is_string($createdAt[$unusedSource]) && $createdAt[$unusedSource] === date('Y-m-d H:i', strtotime($createdAt[$unusedSource])), 'Issue time per data source');
+$lastSent = array_column(user_sources($user['uuid']), 'last_sent_at', 'source_id');
+check($lastSent[$first] === date('Y-m-d H:i', 1789605420) && $lastSent[$second] === date('Y-m-d H:i', 1789605360) && $lastSent[$unusedSource] === null, 'Time of the latest activity per data source');
 
 $summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:40:00+09:00'))->getTimestamp());
 check(count($summary['buckets']) === 4 && $summary['hours'] === 1 && $summary['timeZone'] === date_default_timezone_get() && $summary['bucketMinutes'] === 15, 'Summary blocks');
@@ -123,7 +130,8 @@ check($latest['codexActive'] === null && $latest['claudeActive'] === null, 'Summ
 $summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:35:30+09:00'))->getTimestamp());
 check($summary['buckets'][3]['keySamples'] === 5, 'Rows after the end of the period are left out');
 save_activity([$agent, $idle]);
-check($db->query("SELECT group_concat(active || ':' || agents || ':' || typeof(codex_active) || typeof(claude_active), ',') FROM activity WHERE datetime < " . $local('2026-09-17 09:00:00+09:00'))->fetchColumn() === '1:{"codex":1,"claude-code":0}:nullnull,0:{"codex":0,"claude-code":0}:nullnull', 'Agent activity in the JSON column');
+check($db->query("SELECT group_concat(active || ':' || agents, ',') FROM activity WHERE datetime < " . $local('2026-09-17 09:00:00+09:00'))->fetchColumn() === '1:{"codex":1,"claude-code":0},0:{"codex":0,"claude-code":0}', 'Agent activity in the JSON column');
+check(array_column($db->query('PRAGMA table_info(activity)')->fetchAll(), 'name') === ['datetime', 'source_id', 'host_name', 'key_samples', 'other_samples', 'cpu_max', 'memory_max', 'storage_max', 'active', 'agents'], 'The activity has no columns of Codex and Claude Code');
 // A data source that does not record the input sends no input metrics.
 $noInput = Otlp::decode(payload($first, 'PC-1', '1789598400000000000', null, null, 0.25, 1), 'application/json');
 check($noInput[0]['key_samples'] === null && $noInput[0]['other_samples'] === null && $noInput[0]['active'] === 1, 'Row without input metrics');
@@ -160,10 +168,6 @@ save_activity(Otlp::decode(payload($source, null, $agentAt, 0, 0, null), 'applic
 check($agentDb->query('SELECT typeof(agents) FROM activity')->fetchColumn() === 'null', 'A minute without agent metrics has no agents');
 save_activity(Otlp::decode(payload($source, null, $agentAt, null, null, null, agents: ['123' => 1]), 'application/json'));
 check($agentDb->query('SELECT agents FROM activity')->fetchColumn() === '{"123":1}', 'A numeric agent name stays a key of the JSON object');
-// An older row has the activity of Codex and Claude Code in the columns and no agents.
-$agentDb->exec('UPDATE activity SET agents = NULL, codex_active = 1, claude_active = 0');
-$agentSummary = activity_summary($agentUser, 1, 1, 1789605301)['buckets'][0];
-check($agentSummary['codexActive'] === true && $agentSummary['claudeActive'] === false, 'Older rows are read from the columns of Codex and Claude Code');
 
 $protoBytes = static function (int $field, string $body): string {
     $length = strlen($body);
@@ -214,8 +218,100 @@ save_activity(Otlp::decode(payload($retentionSource, null, $nano('2026-06-10 12:
 $retentionDb = Database::activity($retentionUser);
 check((int)$retentionDb->query('SELECT count(*) FROM activity')->fetchColumn() === 2, 'Records within 180 days are kept');
 save_activity(Otlp::decode(payload($retentionSource, null, $nano('2026-12-07 11:00'), 1, 0, null), 'application/json'), $retentionNow);
-check($retentionDb->query('SELECT group_concat(datetime) FROM activity ORDER BY datetime')->fetchColumn() === $local('2026-06-10 12:00') . ',' . $local('2026-12-07 11:00'), 'Records older than 180 days are deleted on saving');
+check($retentionDb->query('SELECT group_concat(datetime) FROM activity ORDER BY datetime')->fetchColumn() === $local('2026-06-10 12:00') . ',' . $local('2026-12-07 11:00'), 'The activity older than 180 days is deleted on saving');
 $retentionDb = null;
+$unowned = strtolower(new_uuid());
+touch($testData . '/' . $unowned . '.sqlite');
+touch($testData . '/' . $unowned . '.sqlite-journal');
+// The script deletes the old activity of all accounts, with or without a login.
+$scriptUsers = [];
+foreach (['absent' => time() - 86401, 'present' => time() - 3600, 'nologin' => null, 'nofile' => null] as $name => $login) {
+    $scriptUsers[$name] = register_email('script-' . $name . '@example.com')['uuid'];
+    if ($login !== null) use_login_code(issue_login_code($scriptUsers[$name], $login), $login);
+    if ($name === 'nofile') continue;
+    $old = time() - 181 * 86400;
+    save_activity(Otlp::decode(payload(create_source($scriptUsers[$name]), null, $old . '000000000', 1, 0, null), 'application/json'), $old);
+}
+// Enabling and disabling the data sources, a disabled data source is invalid.
+$switchUser = register_email('switch@example.com')['uuid'];
+$switchSources = ['expired' => create_source($switchUser), 'sent' => create_source($switchUser), 'new' => create_source($switchUser), 'enabled' => create_source($switchUser)];
+$setIssued = function (string $source, int $time): void {
+    $statement = Database::users()->prepare('UPDATE sources SET created_at = ? WHERE source_id = ?');
+    $statement->bindValue(1, date(DATE_ATOM, $time));
+    $statement->bindValue(2, uuid_bytes($source), PDO::PARAM_LOB);
+    $statement->execute();
+};
+foreach (['expired', 'sent', 'enabled'] as $name) $setIssued($switchSources[$name], time() - 200 * 86400);
+$sentAt = time() - 179 * 86400;
+save_activity(Otlp::decode(payload($switchSources['sent'], 'PC-OLD', $sentAt . '000000000', 1, 0, null), 'application/json'), $sentAt);
+check(!set_source_enabled($user['uuid'], $switchSources['sent'], false) && source_user($switchSources['sent']) === $switchUser, 'A data source of another account is not switched');
+check(set_source_enabled($switchUser, $switchSources['sent'], false) && source_user($switchSources['sent']) === null && set_source_enabled($switchUser, $switchSources['sent'], true) && source_user($switchSources['sent']) === $switchUser, 'Disabling and enabling a data source');
+foreach (['expired', 'sent', 'new'] as $name) set_source_enabled($switchUser, $switchSources[$name], false);
+check(array_column(user_sources($switchUser), 'enabled', 'source_id') == [$switchSources['expired'] => false, $switchSources['sent'] => false, $switchSources['new'] => false, $switchSources['enabled'] => true], 'Enabled data sources');
+check(rejected(fn() => save_activity(Otlp::decode(payload($switchSources['new'], 'PC-OFF', (string)(time() * 1000000000), 1, 0, null), 'application/json'))), 'A disabled data source is rejected');
+save_activity(Otlp::decode(payload($switchSources['enabled'], 'PC-ON', (string)(time() * 1000000000), 1, 0, null), 'application/json'));
+check(Database::activity($switchUser)->query('SELECT group_concat(host_name) FROM activity ORDER BY datetime')->fetchColumn() === 'PC-OLD,PC-ON', 'A rejected data source saves nothing');
+$orphanSource = create_source(new_uuid());
+check(source_user($orphanSource) === null && rejected(fn() => save_activity(Otlp::decode(payload($orphanSource, 'PC-X', (string)(time() * 1000000000), 1, 0, null), 'application/json'))), 'A data source without its account is rejected');
+// The accounts that have never logged in are deleted when their login code has expired, the others after 180 days without a login and data.
+$idleUsers = [];
+foreach (['idle', 'pending', 'idlefile', 'login', 'sent'] as $name) $idleUsers[$name] = register_email('idle-' . $name . '@example.com')['uuid'];
+$idleOld = time() - 200 * 86400;
+issue_login_code($idleUsers['idle'], time() - 601);
+issue_login_code($idleUsers['pending']);
+use_login_code(issue_login_code($idleUsers['idlefile'], $idleOld), $idleOld);
+$idleSource = create_source($idleUsers['idlefile']);
+save_activity(Otlp::decode(payload($idleSource, null, $idleOld . '000000000', 1, 0, null), 'application/json'), $idleOld);
+$idleRecent = time() - 179 * 86400;
+use_login_code(issue_login_code($idleUsers['login'], $idleRecent), $idleRecent);
+use_login_code(issue_login_code($idleUsers['sent'], $idleOld), $idleOld);
+save_activity(Otlp::decode(payload(create_source($idleUsers['sent']), null, $idleRecent . '000000000', 1, 0, null), 'application/json'), $idleRecent);
+// The accounts used after the script wait for their login.
+foreach ([$switchUser, $scriptUsers['nologin'], $scriptUsers['nofile']] as $uuid) issue_login_code($uuid);
+// The script runs in its own scope, so its variables do not replace the ones of the tests.
+ob_start();
+(function (): void {
+    require dirname(__DIR__) . '/src/cron.php';
+})();
+$cronOutput = ob_get_clean();
+check(str_contains($cronOutput, "deleted {$unowned}.sqlite") && !is_file($testData . '/' . $unowned . '.sqlite') && !is_file($testData . '/' . $unowned . '.sqlite-journal'), 'The sqlite file without an account is deleted');
+check(is_file($testData . '/' . strtolower($user['uuid']) . '.sqlite') && is_file($testData . '/users.sqlite'), 'The sqlite files of an account and the users are kept');
+$scriptCount = fn(string $name): int => (int)Database::activity($scriptUsers[$name])->query('SELECT count(*) FROM activity')->fetchColumn();
+check($scriptCount('absent') === 0 && $scriptCount('nologin') === 0 && $scriptCount('present') === 0 && str_contains($cronOutput, ' records of the activity of ' . $scriptUsers['absent'] . ' ') && str_contains($cronOutput, ' records of the activity of ' . $scriptUsers['nologin'] . ' ') && str_contains($cronOutput, ' records of the activity of ' . $scriptUsers['present'] . ' '), 'The old activity of all accounts is deleted');
+check(!is_file($testData . '/' . $scriptUsers['nofile'] . '.sqlite'), 'An account without activity gets no file');
+$sourceIds = array_column(user_sources($switchUser), 'source_id');
+check(array_values(array_diff(array_values($switchSources), $sourceIds)) === [$switchSources['expired']] && str_contains($cronOutput, ' deleted the disabled data source ' . $switchSources['expired'] . ',') && substr_count($cronOutput, ' deleted the disabled data source ') === 1, 'A disabled data source without data for 180 days is deleted');
+check(find_user($idleUsers['idle']) === null && find_user($idleUsers['idlefile']) === null && source_user($idleSource) === null && !is_file($testData . '/' . $idleUsers['idlefile'] . '.sqlite') && find_user($idleUsers['pending']) !== null && find_user($idleUsers['login']) !== null && find_user($idleUsers['sent']) !== null && str_contains($cronOutput, ' deleted the account ' . $idleUsers['idle'] . ', which has never logged in and its login code has expired') && str_contains($cronOutput, ' deleted the account ' . $idleUsers['idlefile'] . ', which has had neither a login nor data for 180 days') && !str_contains($cronOutput, $idleUsers['pending']), 'The accounts that have never logged in with an expired login code, and the accounts without a login and data for 180 days are deleted with their data sources and files');
+$sourceRows = Database::users()->prepare('SELECT count(*) FROM sources WHERE user_uuid = ?');
+$sourceRows->bindValue(1, uuid_bytes($idleUsers['idlefile']), PDO::PARAM_LOB);
+$sourceRows->execute();
+check((int)$sourceRows->fetchColumn() === 0, 'The data sources of a deleted account are deleted');
+$sourceRows = null;
+// The old activity of an account is deleted.
+$cronNow = (new DateTimeImmutable('2026-12-07 12:00', new DateTimeZone(date_default_timezone_get())))->getTimestamp();
+$cronUser = register_email('cron@example.com')['uuid'];
+$cronSource = create_source($cronUser);
+foreach (['2026-06-10 11:58', '2026-06-10 11:59', '2026-06-10 12:00'] as $time) {
+    save_activity(Otlp::decode(payload($cronSource, null, $nano($time), 1, 0, null), 'application/json'), $nano('2026-06-10 12:00') / 1000000000);
+}
+check(delete_old_activity($cronUser, $cronNow) === 2 && (int)Database::activity($cronUser)->query('SELECT count(*) FROM activity')->fetchColumn() === 1, 'The activity older than 180 days is deleted');
+// The export of all the activity as JSON Lines.
+$exportUser = register_email('export@example.com')['uuid'];
+$exportSource = create_source($exportUser);
+save_activity(Otlp::decode(payload($exportSource, 'PC-東京', $nano('2026-12-07 10:01'), 3, 0, 12.0, 1, 0), 'application/json'));
+save_activity(Otlp::decode(payload($exportSource, 'PC-東京', $nano('2026-12-07 10:00'), 0, 0, null), 'application/json'));
+ob_start();
+print_activity_jsonl($exportUser);
+$exportLines = explode("\n", ob_get_clean());
+$exportRows = array_map(fn(string $line) => json_decode($line, true, 512, JSON_THROW_ON_ERROR), array_slice($exportLines, 0, -1));
+check(count($exportLines) === 3 && end($exportLines) === '' && array_column($exportRows, 'datetime') === [date(DATE_ATOM, $nano('2026-12-07 10:00') / 1000000000), date(DATE_ATOM, $nano('2026-12-07 10:01') / 1000000000)], 'The activity is exported a record on a line in the order of the time');
+check(array_keys($exportRows[1]) === ['datetime', 'source_id', 'host_name', 'key_samples', 'other_samples', 'cpu_max', 'memory_max', 'storage_max', 'active', 'agents'] && $exportRows[1]['source_id'] === $exportSource && $exportRows[1]['host_name'] === 'PC-東京' && $exportRows[1]['cpu_max'] === 12.0 && $exportRows[1]['agents'] === ['codex' => 1, 'claude-code' => 0] && $exportRows[0]['agents'] === null && str_contains($exportLines[1], '"agents":{"codex":1,"claude-code":0}') && str_contains($exportLines[1], 'PC-東京'), 'The exported record has the columns in use');
+// The deletion of an account.
+$deleteUser = register_email('delete@example.com')['uuid'];
+$deleteSource = create_source($deleteUser);
+save_activity(Otlp::decode(payload($deleteSource, null, (string)(time() * 1000000000), 1, 0, null), 'application/json'));
+delete_account($deleteUser);
+check(find_user($deleteUser) === null && source_user($deleteSource) === null && !is_file($testData . '/' . $deleteUser . '.sqlite') && find_user($exportUser) !== null, 'An account is deleted with its data sources and its file');
 $agentDb = null;
 $db = null;
 

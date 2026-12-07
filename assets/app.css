@@ -1,46 +1,100 @@
 :root {
     color-scheme: dark;
-    font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
     color: #e5ebed;
     background: #11171b;
+    /* The dark colors of Quasar (tables, dialogs) are the ones of the frame and of the page. */
+    --q-dark: #1a2329;
+    --q-dark-page: #11171b;
 }
 
 * {
     box-sizing: border-box;
 }
 
-body {
+/* The colors and the font of all pages, also of the pages of Quasar, which sets its own on body and on body.body--dark.
+   The size of the text is the one of Quasar. */
+body,
+body.body--dark {
     max-width: 1100px;
     margin: auto;
     padding: 44px 28px;
+    background: #11171b;
+    color: #e5ebed;
+    font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
 }
 
 h1 {
     font-size: 32px;
     font-weight: 600;
     letter-spacing: .04em;
-    margin: 12px 0;
+    margin: 0;
+    line-height: 1.35;
 }
 
 h2 {
-    margin: 30px 0 10px;
+    margin: 0;
     font-size: 24px;
     font-weight: 500;
-}
-h2:first-child {
-    margin-top: 0;
+    line-height: 1.4;
 }
 
-p {
+h3 {
+    margin: 20px 0 8px;
+    font-size: 17px;
+}
+
+/* The contents under a heading: text, lists, tables, forms and messages. */
+p,
+ul,
+.card > form,
+.card > .q-list,
+.card > .q-markup-table,
+.card > .message {
     margin: 5px 0 0;
 }
 
+ul {
+    padding-left: 1.5em;
+}
+
+p,
+li {
+    overflow-wrap: anywhere;
+}
+
+pre {
+    background: #11171b;
+    border: 1px solid #2b393f;
+    border-radius: 6px;
+    overflow-x: auto;
+    padding: 12px 14px;
+}
+
+/* The links in the text, the buttons and the list items of Quasar have their own classes. */
+a:not([class]) {
+    color: #91ddd1;
+    text-underline-offset: .18em;
+}
+
+/* A section with a heading is in a frame, 20px under the element before it. */
 .card {
+    margin-top: 20px;
     background: #1a2329;
     border: 1px solid #2b393f;
     border-radius: 12px;
     padding: 24px;
-    margin-bottom: 20px;
+}
+
+/* A frame in a dialog is placed by the dialog. */
+.q-dialog .card {
+    margin-top: 0;
+}
+
+/* The heading of a page: a link to the top page, the title and its description. */
+.work-public-header p {
+    color: #b3c1c7;
 }
 
 form {
@@ -53,8 +107,9 @@ label {
     gap: 6px;
 }
 
-input[type="email"],
-input[type="text"] {
+/* The inputs of Quasar have the design of Quasar. */
+input[type="email"]:not(.q-field__native),
+input[type="text"]:not(.q-field__native) {
     width: 100%;
     padding: 10px 15px;
     background: #223238;
@@ -67,7 +122,6 @@ input[type="text"] {
 button {
     width: fit-content;
     padding: 10px 20px;
-    margin: 20px 0 0;
     border: 1px solid #49605e;
     border-radius: 5px;
     background: #315851;
@@ -87,13 +141,9 @@ button {
     color: #fff;
 }
 
-.activity,
-.activity-week {
-    margin-top: 38px;
-    background: #1a2329;
-    border: 1px solid #2b393f;
-    border-radius: 12px;
-    padding: 24px;
+/* The graph under the heading and its note, in the frame of the section. */
+.activity-frame {
+    margin-top: 10px;
 }
 
 .activity-note {
@@ -248,9 +298,40 @@ button {
         font-size: 27px
     }
 
-    .card,
-    .activity,
-    .activity-week {
+    .card {
         padding: 16px
     }
+}
+
+/* In the dark mode the thumb of a switch that is off stays white in Quasar, it is made darker than the one that is on. */
+.q-toggle__inner--falsy .q-toggle__thumb:after {
+    background: #7f8c91;
+}
+
+.q-toggle__inner--falsy .q-toggle__track {
+    opacity: 0.25;
+}
+
+/* A heading with its buttons and switches on the right. */
+.work-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    justify-content: space-between;
+}
+
+/* A row of buttons. */
+.work-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+}
+
+/* A value and the button to copy it, centered on one line. */
+.work-copy-value {
+    display: flex;
+    align-items: center;
+    gap: 4px;
 }

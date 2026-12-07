@@ -1,47 +1,5 @@
-body.work-home-page {
-    background: #11171b;
-    color: #e5ebed;
-}
-
 .work-home {
     display: grid;
-    gap: 28px;
-}
-
-.work-home-heading,
-.work-home-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
-}
-
-.work-home-heading {
-    justify-content: space-between;
-}
-
-.work-home h1,
-.work-home h2,
-.work-home form,
-.work-home .q-btn {
-    margin: 0;
-}
-
-.work-home h1 {
-    line-height: 1.35;
-}
-
-.work-home h2 {
-    line-height: 1.4;
-}
-
-.work-home .activity {
-    margin: 0;
-}
-
-/* The statistics follow the graph in the same element, with the gap of the page. */
-.work-home .activity-week {
-    margin: 28px 0 0;
 }
 
 .work-home > div,
@@ -50,19 +8,8 @@ body.work-home-page {
     min-width: 0;
 }
 
-.work-home-list {
-    margin-top: 10px;
-    background: #1a2329;
-    border-radius: 6px;
-}
-
-.work-home-list .work-home-value {
+.work-home-value {
     overflow-wrap: anywhere;
-}
-
-.work-home-value a {
-    color: #91ddd1;
-    text-underline-offset: .18em;
 }
 
 .work-home-link-row {
@@ -75,16 +22,13 @@ body.work-home-page {
     margin-left: 0;
 }
 
-.work-home-note {
-    color: #a9b8bf;
+/* The ID and the times keep their widths on one line, the name takes the rest. */
+.work-home-sources .work-home-source-name {
+    width: 100%;
 }
 
-.work-home-sources table {
-    table-layout: fixed;
-}
-
-.work-home-sources .work-home-source-id {
-    width: 60%;
+.work-home-sources .work-home-nowrap {
+    white-space: nowrap;
 }
 
 .work-home-sources th {
@@ -93,19 +37,15 @@ body.work-home-page {
 
 .work-home-sources td {
     white-space: normal;
-    overflow-wrap: anywhere;
 }
 
-.work-home .work-home-copy-button {
-    margin-left: 4px;
-    vertical-align: middle;
+/* A disabled data source is shown in a dark text color. */
+.work-home-sources .work-home-source-disabled td,
+.work-home-sources .work-home-source-disabled code {
+    color: #66757b;
 }
 
 @media (max-width: 650px) {
-    .work-home {
-        gap: 22px;
-    }
-
     .work-home-link-row {
         grid-template-columns: minmax(0, 1fr);
     }

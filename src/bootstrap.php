@@ -7,17 +7,20 @@ if (!defined('DATA_DIR')) define('DATA_DIR', ROOT_DIR . '/data');
 
 const BASE_URL = 'https://worksigns.sakilabo.jp';
 
-// The activity is kept for 180 days. Older records are deleted when the records of the user are saved.
-const ACTIVITY_RETENTION_DAYS = 180;
+// The days to keep the activity and the disabled data sources. The activity older than these days is deleted by delete_old_activity(),
+// a disabled data source that has sent no data for these days is deleted by delete_disabled_sources() of src/cron.php.
+const RETENTION_DAYS = 180;
 
 // The login lasts 10 days from the last access.
 const LOGIN_SECONDS = 864000;
 
 // The options of session_start(). The session files are kept apart,
 // a shared directory is cleaned with the shortest lifetime of its users.
+// The expired session files are deleted by the garbage collection of one in 50 session_start().
 const SESSION_OPTIONS = [
     'save_path' => DATA_DIR . '/sessions',
     'gc_maxlifetime' => LOGIN_SECONDS,
+    'gc_divisor' => 50,
     'cookie_lifetime' => LOGIN_SECONDS,
     'cookie_path' => '/',
 ];
@@ -31,13 +34,18 @@ require_once __DIR__ . '/Otlp.php';
 require_once __DIR__ . '/graph.php';
 
 // Confirms the login: the session and the cookie must hold the same UUID of a registered user.
-// Returns the UUID and makes the login last 10 days from now, or returns null without a login.
-function confirm_login(): ?string
+// Returns the UUID, records now as the last login time and makes the login last 10 days from now, or returns null without a login.
+function confirm_login(?int $now = null): ?string
 {
+    $now ??= time();
     $uuid = (string)($_SESSION['uuid'] ?? '');
     if (!is_uuid($uuid) || ($_COOKIE['uuid'] ?? '') !== $uuid || find_user($uuid) === null) return null;
-    setcookie(session_name(), session_id(), time() + LOGIN_SECONDS, '/');
-    setcookie('uuid', $uuid, time() + LOGIN_SECONDS, '/');
+    $statement = Database::users()->prepare('UPDATE users SET last_login_at = ? WHERE uuid = ?');
+    $statement->bindValue(1, date(DATE_ATOM, $now));
+    $statement->bindValue(2, uuid_bytes($uuid), PDO::PARAM_LOB);
+    $statement->execute();
+    setcookie(session_name(), session_id(), $now + LOGIN_SECONDS, '/');
+    setcookie('uuid', $uuid, $now + LOGIN_SECONDS, '/');
     return $uuid;
 }
 
@@ -193,31 +201,54 @@ function create_source(string $uuid): string
     return $source;
 }
 
-// The login UUID the data source belongs to, or null when the data source is not registered.
+// The login UUID the valid data source belongs to, or null when the data source is invalid:
+// not registered, disabled, or without the account of its login UUID.
 function source_user(string $source): ?string
 {
     if (!is_uuid($source)) return null;
-    $statement = Database::users()->prepare('SELECT user_uuid FROM sources WHERE source_id = ?');
+    $statement = Database::users()->prepare(
+        'SELECT sources.user_uuid FROM sources JOIN users ON users.uuid = sources.user_uuid WHERE sources.source_id = ? AND sources.enabled = 1'
+    );
     $statement->bindValue(1, uuid_bytes($source), PDO::PARAM_LOB);
     $statement->execute();
     $uuid = $statement->fetchColumn();
     return $uuid === false ? null : uuid_text($uuid);
 }
 
-// The data sources of the login UUID in the order of issue, each with the latest host name it sent.
+// Enables or disables the data source of the login UUID. Returns false when the login UUID has no such data source.
+function set_source_enabled(string $uuid, string $source, bool $enabled): bool
+{
+    if (!is_uuid($source)) return false;
+    $statement = Database::users()->prepare('UPDATE sources SET enabled = ? WHERE source_id = ? AND user_uuid = ?');
+    $statement->bindValue(1, $enabled ? 1 : 0, PDO::PARAM_INT);
+    $statement->bindValue(2, uuid_bytes($source), PDO::PARAM_LOB);
+    $statement->bindValue(3, uuid_bytes($uuid), PDO::PARAM_LOB);
+    $statement->execute();
+    return $statement->rowCount() === 1;
+}
+
+// The data sources of the login UUID in the order of issue, each with whether it is enabled, the time of its issue in the server time zone,
+// and the host name and the time of its latest activity (null without the activity), which the index activity_source finds.
 function user_sources(string $uuid): array
 {
-    $hosts = [];
-    foreach (Database::activity($uuid)->query('SELECT source_id, host_name FROM source_host') as $row) {
-        $hosts[uuid_text($row['source_id'])] = $row['host_name'];
-    }
-    $statement = Database::users()->prepare('SELECT source_id FROM sources WHERE user_uuid = ? ORDER BY created_at, source_id');
+    $statement = Database::users()->prepare('SELECT source_id, created_at, enabled FROM sources WHERE user_uuid = ? ORDER BY created_at, source_id');
     $statement->bindValue(1, uuid_bytes($uuid), PDO::PARAM_LOB);
     $statement->execute();
+    $rows = $statement->fetchAll();
+    $latest = Database::activity($uuid)->prepare('SELECT datetime, host_name FROM activity WHERE source_id = ? ORDER BY datetime DESC LIMIT 1');
     $sources = [];
-    foreach ($statement as $row) {
-        $source = uuid_text($row['source_id']);
-        $sources[] = ['source_id' => $source, 'host_name' => $hosts[$source] ?? null];
+    foreach ($rows as $row) {
+        $latest->bindValue(1, $row['source_id'], PDO::PARAM_LOB);
+        $latest->execute();
+        $activity = $latest->fetch();
+        $latest->closeCursor();
+        $sources[] = [
+            'source_id' => uuid_text($row['source_id']),
+            'host_name' => $activity === false ? null : $activity['host_name'],
+            'created_at' => (new DateTimeImmutable($row['created_at']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i'),
+            'last_sent_at' => $activity === false ? null : DateTimeImmutable::createFromFormat('YmdHis', (string)$activity['datetime'])->format('Y-m-d H:i'),
+            'enabled' => (int)$row['enabled'] === 1,
+        ];
     }
     return $sources;
 }
@@ -257,7 +288,7 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
     // activeCount is the number of active minutes. A minute that is active on several data sources counts once.
     $activeMinutes = [];
     $statement = Database::activity($uuid)->prepare(
-        'SELECT datetime, active, key_samples, other_samples, cpu_max, memory_max, storage_max, codex_active, claude_active, agents ' .
+        'SELECT datetime, active, key_samples, other_samples, cpu_max, memory_max, storage_max, agents ' .
             'FROM activity WHERE datetime BETWEEN ? AND ?'
     );
     $statement->execute([(int)date('YmdHis', $firstStart), (int)date('YmdHis', $now)]);
@@ -278,10 +309,9 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
             }
         }
         // Null as long as no data source of the block has reported the application.
-        // A row without agents is an older one, which has the activity in the columns of Codex and Claude Code.
-        $agents = $row['agents'] === null ? null : json_decode($row['agents'], true, 2, JSON_THROW_ON_ERROR);
-        foreach (['codex_active' => ['codex', 'codexActive'], 'claude_active' => ['claude-code', 'claudeActive']] as $column => [$name, $field]) {
-            $value = $agents === null ? $row[$column] : ($agents[$name] ?? null);
+        $agents = $row['agents'] === null ? [] : json_decode($row['agents'], true, 2, JSON_THROW_ON_ERROR);
+        foreach (['codex' => 'codexActive', 'claude-code' => 'claudeActive'] as $name => $field) {
+            $value = $agents[$name] ?? null;
             if ($value !== null) $buckets[$start][$field] = $buckets[$start][$field] === true || (int)$value === 1;
         }
         $buckets[$start]['keySamples'] += (int)$row['key_samples'];
@@ -348,13 +378,61 @@ function activity_week_summary(string $uuid): array
     ];
 }
 
-// Saves the rows of Otlp::decode. Every data source must be registered, otherwise nothing is saved.
-// After the rows are saved, the records of the user older than ACTIVITY_RETENTION_DAYS are deleted.
-function save_activity(array $rows, ?int $now = null): void
+// Prints all the activity of the login UUID as JSON Lines, a record on a line in the order of the time.
+// datetime is ISO 8601 with the offset of the time zone of the server.
+function print_activity_jsonl(string $uuid): void
+{
+    $timeZone = new DateTimeZone(date_default_timezone_get());
+    $statement = Database::activity($uuid)->query(
+        'SELECT datetime, source_id, host_name, key_samples, other_samples, cpu_max, memory_max, storage_max, active, agents ' .
+            'FROM activity ORDER BY datetime, source_id'
+    );
+    foreach ($statement as $row) {
+        $row['datetime'] = DateTimeImmutable::createFromFormat('!YmdHis', (string)$row['datetime'], $timeZone)->format(DATE_ATOM);
+        $row['source_id'] = uuid_text($row['source_id']);
+        $row['agents'] = $row['agents'] === null ? null : json_decode($row['agents'], false, 2, JSON_THROW_ON_ERROR);
+        echo json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR), "\n";
+    }
+}
+
+// Deletes the account of the login UUID with its data sources and its data/{UUID}.sqlite.
+function delete_account(string $uuid): void
+{
+    $db = Database::users();
+    $db->beginTransaction();
+    try {
+        foreach (['DELETE FROM sources WHERE user_uuid = ?', 'DELETE FROM users WHERE uuid = ?'] as $sql) {
+            $statement = $db->prepare($sql);
+            $statement->bindValue(1, uuid_bytes($uuid), PDO::PARAM_LOB);
+            $statement->execute();
+        }
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+    $path = DATA_DIR . '/' . strtolower($uuid) . '.sqlite';
+    foreach (['', '-journal', '-wal', '-shm'] as $suffix) {
+        if (is_file($path . $suffix)) unlink($path . $suffix);
+    }
+}
+
+// Deletes the activity older than RETENTION_DAYS days of the login UUID, and returns the number of the deleted records.
+function delete_old_activity(string $uuid, ?int $now = null): int
 {
     $now ??= time();
     $expired = (int)(new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone(date_default_timezone_get()))
-        ->modify('-' . ACTIVITY_RETENTION_DAYS . ' days')->format('YmdHis');
+        ->modify('-' . RETENTION_DAYS . ' days')->format('YmdHis');
+    $statement = Database::activity($uuid)->prepare('DELETE FROM activity WHERE datetime < ?');
+    $statement->bindValue(1, $expired, PDO::PARAM_INT);
+    $statement->execute();
+    return $statement->rowCount();
+}
+
+// Saves the rows of Otlp::decode. Every data source must be registered, otherwise nothing is saved.
+// After the rows are saved, the old activity of the user is deleted with delete_old_activity().
+function save_activity(array $rows, ?int $now = null): void
+{
     $users = [];
     $rowsByUser = [];
     foreach ($rows as $row) {
@@ -369,14 +447,13 @@ function save_activity(array $rows, ?int $now = null): void
         $db = Database::activity($uuid);
         $db->beginTransaction();
         try {
-            // The legacy columns of Codex and Claude Code are not written, the activity of the agents is in agents.
             $statement = $db->prepare(
                 'INSERT INTO activity(datetime, source_id, host_name, key_samples, other_samples, cpu_max, memory_max, storage_max, ' .
                     'active, agents) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' .
                     'ON CONFLICT(datetime, source_id) DO UPDATE SET ' .
                     'host_name=excluded.host_name, key_samples=excluded.key_samples, other_samples=excluded.other_samples, ' .
                     'cpu_max=excluded.cpu_max, memory_max=excluded.memory_max, storage_max=excluded.storage_max, ' .
-                    'codex_active=NULL, claude_active=NULL, active=excluded.active, agents=excluded.agents'
+                    'active=excluded.active, agents=excluded.agents'
             );
             foreach ($userRows as $row) {
                 $statement->bindValue(1, $row['datetime'], PDO::PARAM_INT);
@@ -397,8 +474,6 @@ function save_activity(array $rows, ?int $now = null): void
             if ($db->inTransaction()) $db->rollBack();
             throw $error;
         }
-        $delete = $db->prepare('DELETE FROM activity WHERE datetime < ?');
-        $delete->bindValue(1, $expired, PDO::PARAM_INT);
-        $delete->execute();
+        delete_old_activity($uuid, $now);
     }
 }

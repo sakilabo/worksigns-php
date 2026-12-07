@@ -1,111 +1,8 @@
-body.work-public-page {
-    background: #11171b;
-    color: #e5ebed;
-}
-
-.work-public-header {
-    margin-bottom: 26px;
-}
-
-.work-public-header h1 {
-    margin: 0;
-    line-height: 1.35;
-}
-
-.work-public-header p {
-    color: #b3c1c7;
-}
-
-.work-portal-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: 18px;
-}
-
-.work-public-card {
-    background: #1a2329;
-    border: 1px solid #34434b;
-    border-radius: 8px;
-}
-
-.work-portal h2 {
-    margin: 0 0 14px;
-    line-height: 1.4;
-}
-
-.work-portal .work-login-form {
-    margin: 0;
-    gap: 14px;
-}
-
-.work-portal .work-login-form input[type="email"] {
-    padding: 6px 0;
-    background: transparent;
-    border: 0;
-}
-
-.work-portal .q-btn {
-    margin: 0;
-}
-
-.work-login-message {
-    margin-bottom: 14px;
-    background: #233734;
-}
-
-.work-portal-links .q-item {
-    min-height: 62px;
-}
-
-.work-portal-links .q-item__section--side {
-    color: #91ddd1;
-    font-size: 22px;
-}
-
-.work-api {
-    max-width: 900px;
-}
-
-.work-api a {
-    color: #91ddd1;
-    text-underline-offset: .18em;
-}
-
 .work-api-nav {
     display: flex;
     flex-wrap: wrap;
     gap: 10px 20px;
     margin: 18px 0 0;
-}
-
-.work-api .work-public-card {
-    margin-bottom: 18px;
-    padding: 22px;
-}
-
-.work-api h2 {
-    margin: 0 0 10px;
-    line-height: 1.4;
-}
-
-.work-api h3 {
-    margin: 20px 0 8px;
-    font-size: 17px;
-}
-
-.work-api p,
-.work-api li {
-    line-height: 1.65;
-    overflow-wrap: anywhere;
-}
-
-.work-api pre {
-    background: #11171b;
-    border: 1px solid #34434b;
-    border-radius: 6px;
-    overflow-x: auto;
-    padding: 12px 14px;
 }
 
 .work-api-table {
@@ -121,7 +18,7 @@ body.work-public-page {
 
 .work-api th,
 .work-api td {
-    border-bottom: 1px solid #34434b;
+    border-bottom: 1px solid #2b393f;
     padding: 8px 10px;
     vertical-align: top;
     overflow-wrap: anywhere;
@@ -130,14 +27,4 @@ body.work-public-page {
 .work-api th {
     color: #b3c1c7;
     font-weight: 600;
-}
-
-@media (max-width: 650px) {
-    .work-portal-grid {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .work-api .work-public-card {
-        padding: 14px;
-    }
 }

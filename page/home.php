@@ -3,15 +3,23 @@
 declare(strict_types=1);
 
 // GET /home, POST /home
+// POST /home sets the publication of the activity (public with activity_public) and answers with JSON, the page switches it in place.
 session_start(SESSION_OPTIONS);
 $uuid = confirm_login();
-if ($uuid === null) {
-    header('Location: /', true, 303);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=utf-8');
+    if ($uuid === null) {
+        http_response_code(401);
+        echo json_encode(['error' => 'ログインしていません。'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $public = isset($_POST['activity_public']);
+    set_activity_public($uuid, $public);
+    echo json_encode(['activityPublic' => $public]);
     exit;
 }
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    set_activity_public($uuid, isset($_POST['activity_public']));
-    header('Location: /home', true, 303);
+if ($uuid === null) {
+    header('Location: /', true, 303);
     exit;
 }
 $hours = filter_input(INPUT_GET, 'h', FILTER_VALIDATE_INT, ['options' => ['default' => 72, 'min_range' => 1]]);
@@ -41,11 +49,11 @@ $homePage = true;
 </div>
 <template id="home-template">
     <main class="work-home">
-        <header class="work-home-heading">
+        <header class="work-heading">
             <h1>Work Signs</h1>
-            <div class="work-home-actions">
-                <q-btn outline no-caps color="teal-3" href="/download/" label="Windows アプリをダウンロード"></q-btn>
-                <q-btn flat no-caps color="teal-3" href="/api" label="API 説明"></q-btn>
+            <div class="work-actions">
+                <q-btn outline no-caps color="teal-3" href="/download/" label="ダウンロード"></q-btn>
+                <q-btn outline no-caps color="teal-3" href="/api" label="API 説明"></q-btn>
                 <form method="post" action="/logout">
                     <q-btn outline no-caps color="teal-3" type="submit" label="ログアウト"></q-btn>
                 </form>
@@ -54,21 +62,17 @@ $homePage = true;
 
         <div v-html="graph"></div>
 
-        <section aria-labelledby="sharing-heading">
-            <div class="work-home-heading">
+        <section class="card" aria-labelledby="sharing-heading">
+            <div class="work-heading">
                 <h2 id="sharing-heading">アクティビティの共有</h2>
-                <form class="work-home-actions" method="post" action="/home">
-                    <q-toggle v-model="activityPublic" color="teal-4" label="アクティビティを公開する"></q-toggle>
-                    <input v-if="activityPublic" type="hidden" name="activity_public" value="1">
-                    <q-btn unelevated no-caps color="teal-8" type="submit" label="設定を保存"></q-btn>
-                </form>
+                <q-toggle :model-value="activityPublic" color="teal-4" left-label label="アクティビティを公開する" @update:model-value="setActivityPublic"></q-toggle>
             </div>
-            <q-list bordered separator class="work-home-list">
+            <q-list bordered separator>
                 <q-item v-for="link in links" :key="link.url" class="work-home-link-row">
                     <q-item-section class="work-home-link-name">{{ link.name }}</q-item-section>
                     <q-item-section class="work-home-value">
-                        <div>
-                            <a :href="link.url">{{ link.url }}</a>
+                        <div class="work-copy-value">
+                            <a :href="link.url" target="_blank">{{ link.url }}</a>
                             <home-copy-button :value="link.url" name="URL" :label="link.name + 'の URL をコピー'"></home-copy-button>
                         </div>
                     </q-item-section>
@@ -76,42 +80,89 @@ $homePage = true;
             </q-list>
         </section>
 
-        <section aria-labelledby="sources-heading">
-            <div class="work-home-heading">
-                <h2 id="sources-heading">データソース ID</h2>
+        <section class="card" aria-labelledby="sources-heading">
+            <div class="work-heading">
+                <h2 id="sources-heading">データソース</h2>
                 <form method="post" action="/sources">
                     <q-btn unelevated no-caps color="teal-8" type="submit" label="データソース ID を発行"></q-btn>
                 </form>
             </div>
-            <p class="work-home-note">発行した ID を Work Signs アプリのデータソース ID 欄に入力します。</p>
-            <q-markup-table v-if="sources.length" flat bordered wrap-cells class="work-home-list work-home-sources">
+            <ul class="activity-note">
+                <li>発行された ID を Work Signs アプリのデータソース ID 欄に入力してください。</li>
+                <li>Work Signs アプリを利用しない場合は <a href="/api">API 説明</a> に従ってデータを送信してください。</li>
+                <li>無効にしたデータソースは、最後のデータ送信から<?= RETENTION_DAYS ?>日を過ぎた時点で自動的に削除されます。</li>
+            </ul>
+            <q-markup-table v-if="sources.length" flat bordered wrap-cells class="work-home-sources">
                 <template v-slot:default>
                     <colgroup>
-                        <col class="work-home-source-id">
+                        <col>
+                        <col class="work-home-source-name">
+                        <col>
+                        <col>
                         <col>
                     </colgroup>
                     <thead>
                         <tr>
-                            <th scope="col">データソース ID</th>
+                            <th scope="col" class="work-home-nowrap">データソース ID</th>
                             <th scope="col">名前</th>
+                            <th scope="col" class="work-home-nowrap">作成日時</th>
+                            <th scope="col" class="work-home-nowrap">最終送信日時</th>
+                            <th scope="col" class="work-home-nowrap">有効</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="source in sources" :key="source.source_id" class="work-home-source-row">
-                            <td>
-                                <code>{{ source.source_id }}</code>
-                                <home-copy-button :value="source.source_id" name="データソース ID" :label="'データソース ID ' + source.source_id + ' をコピー'"></home-copy-button>
+                        <tr v-for="source in sources" :key="source.source_id" class="work-home-source-row" :class="{ 'work-home-source-disabled': !source.enabled }">
+                            <td class="work-home-nowrap">
+                                <div class="work-copy-value">
+                                    <code>{{ source.source_id }}</code>
+                                    <home-copy-button :value="source.source_id" name="データソース ID" :label="'データソース ID ' + source.source_id + ' をコピー'"></home-copy-button>
+                                </div>
                             </td>
                             <td>{{ source.host_name }}</td>
+                            <td class="work-home-nowrap">{{ source.created_at }}</td>
+                            <td class="work-home-nowrap">{{ source.last_sent_at }}</td>
+                            <td class="work-home-nowrap">
+                                <q-toggle :model-value="source.enabled" color="teal-4" dense :aria-label="'データソース ID ' + source.source_id + ' を有効にする'" @update:model-value="enabled => setSourceEnabled(source, enabled)"></q-toggle>
+                            </td>
                         </tr>
                     </tbody>
                 </template>
             </q-markup-table>
         </section>
+
+        <section class="card" aria-labelledby="export-heading">
+            <div class="work-heading">
+                <h2 id="export-heading">データのエクスポート</h2>
+                <q-btn unelevated no-caps color="teal-8" href="/export" label="アクティビティをダウンロード"></q-btn>
+            </div>
+            <p class="activity-note">保存されているアクティビティの全件を JSON Lines 形式（.jsonl）でダウンロードします。</p>
+        </section>
+
+        <section class="card" aria-labelledby="account-heading">
+            <div class="work-heading">
+                <h2 id="account-heading">アカウントの削除</h2>
+                <q-btn outline no-caps color="teal-3" label="アカウントを削除" @click="accountDialog = true"></q-btn>
+            </div>
+            <p class="activity-note">アカウントを削除すると、アクティビティ、データソース、アカウントの情報がすべて削除されます。削除したデータは元に戻せません。</p>
+        </section>
+
+        <q-dialog v-model="accountDialog" @hide="accountEmail = ''">
+            <q-card class="card">
+                <h2>アカウントの削除</h2>
+                <p>アクティビティ、データソース、アカウントの情報がすべて削除され、元に戻せません。確認のため、アカウントのメールアドレスを入力してください。</p>
+                <q-form @submit="deleteAccount">
+                    <q-input v-model="accountEmail" outlined type="email" label="メールアドレス" autocomplete="off" autofocus></q-input>
+                    <div class="work-actions">
+                        <q-btn outline no-caps color="teal-3" label="キャンセル" v-close-popup></q-btn>
+                        <q-btn unelevated no-caps color="teal-8" type="submit" label="削除" :disable="accountEmail.trim() === ''" :loading="accountDeleting"></q-btn>
+                    </div>
+                </q-form>
+            </q-card>
+        </q-dialog>
     </main>
 </template>
 <template id="home-copy-button-template">
-    <q-btn class="work-home-copy-button" flat round dense size="sm" color="teal-3" :aria-label="label" title="コピー" @click="copy">
+    <q-btn flat round dense size="sm" color="teal-3" :aria-label="label" title="コピー" @click="copy">
         <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <rect x="7" y="7" width="10" height="10" rx="1.5"></rect>
             <path d="M5 13H4.5A1.5 1.5 0 0 1 3 11.5v-7A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5V5"></path>

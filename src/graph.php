@@ -7,15 +7,17 @@ function print_activity_graph(string $uuid, int $hours, int $blocksPerHour): voi
 {
     $summary = activity_summary($uuid, $hours, $blocksPerHour);
 ?>
-    <section class="activity" aria-labelledby="activity-heading">
+    <section class="activity card" aria-labelledby="activity-heading">
         <h2 id="activity-heading">直近のアクティビティ</h2>
         <p class="activity-note">直近<?= $hours ?>時間 · 1時間あたり<?= $blocksPerHour ?>区画 · <?= h($summary['timeZone']) ?></p>
-        <div class="activity-fade">
-            <div class="activity-scroll" data-scroll>
-                <div class="activity-grid" data-grid></div>
+        <div class="activity-frame">
+            <div class="activity-fade">
+                <div class="activity-scroll" data-scroll>
+                    <div class="activity-grid" data-grid></div>
+                </div>
             </div>
+            <p class="activity-note" data-detail aria-live="polite"></p>
         </div>
-        <p class="activity-note" data-detail aria-live="polite"></p>
         <script type="application/json" data-activity>
             <?= json_encode($summary, JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>
         </script>
@@ -28,13 +30,15 @@ function print_activity_week(string $uuid): void
 {
     $summary = activity_week_summary($uuid);
 ?>
-    <section class="activity-week" aria-labelledby="activity-week-heading">
+    <section class="activity-week card" aria-labelledby="activity-week-heading">
         <h2 id="activity-week-heading">曜日と時間帯の統計</h2>
         <p class="activity-note">直近の記録から<?= $summary['hours'] ?>時間 · 30分あたりの平均の活動分数 · <?= h($summary['timeZone']) ?></p>
-        <div class="activity-scroll">
-            <div class="week-grid" data-week-grid></div>
+        <div class="activity-frame">
+            <div class="activity-scroll">
+                <div class="week-grid" data-week-grid></div>
+            </div>
+            <p class="activity-note" data-week-detail aria-live="polite"></p>
         </div>
-        <p class="activity-note" data-week-detail aria-live="polite"></p>
         <script type="application/json" data-activity-week>
             <?= json_encode($summary, JSON_HEX_TAG | JSON_THROW_ON_ERROR) ?>
         </script>

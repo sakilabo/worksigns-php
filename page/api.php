@@ -16,7 +16,7 @@ $apiPage = true;
         </nav>
     </header>
 
-    <section id="send" class="work-public-card" aria-labelledby="send-heading">
+    <section id="send" class="card" aria-labelledby="send-heading">
         <h2 id="send-heading">計測値を送る</h2>
         <p><code>POST <?= h(BASE_URL) ?>/v1/metrics</code></p>
         <p>ホームの「データソース ID」で発行した ID を、OTLP/HTTP の Resource 属性 <code>service.instance.id</code> に入れます。データソースに名前を付ける場合は、Resource 属性 <code>host.name</code> にその名前を入れます。どちらも <code>stringValue</code> で指定します。</p>
@@ -128,7 +128,7 @@ $apiPage = true;
         <p>一覧にない名前のメトリクスは保存されません。</p>
     </section>
 
-    <section id="read" class="work-public-card" aria-labelledby="read-heading">
+    <section id="read" class="card" aria-labelledby="read-heading">
         <h2 id="read-heading">アクティビティを取得する</h2>
         <p><code>GET <?= h(BASE_URL) ?>/v1/activity?{UUID}</code></p>
         <p>ホームの「アクティビティの共有」から「アクティビティ取得 API（JSON）」の URL をコピーします。公開がオンなら、その URL でログインせずにアクティビティを取得できます。公開されていない場合や該当する URL がない場合は HTTP 404 です。</p>

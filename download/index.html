@@ -1,3 +1,43 @@
 <!doctype html>
-<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Work Signs ダウンロード</title><link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-<body><h1>Work Signs</h1><p>Windows x64・.NET Framework 4.8 用</p><p><a href="setup.exe">セットアップをダウンロード</a></p><p>ダウンロードした setup.exe を実行してください。セットアップ後はスタートメニューの Work Signs から起動できます。起動時に更新を確認します。</p><p><a href="WorkSignes.application">ClickOnceで直接セットアップ</a></p><p><a href="/">Work Signs に戻る</a></p></body></html>
+<html lang="ja">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>ダウンロード | Work Signs</title>
+    <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
+    <link rel="stylesheet" href="/assets/vendor/quasar-2.35.3/quasar.prod.css">
+    <link rel="stylesheet" href="/assets/app.css">
+    <link rel="stylesheet" href="/assets/public.css">
+    <script src="/assets/vendor/vue-3.5.45/vue.global.prod.js" defer></script>
+    <script src="/assets/vendor/quasar-2.35.3/quasar.umd.prod.js" defer></script>
+    <script src="/assets/download.js" defer></script>
+</head>
+
+<body class="work-public-page">
+    <main id="download-app" class="work-download">
+        <header class="work-public-header">
+            <a href="/">Work Signs</a>
+            <h1>ダウンロード</h1>
+            <p>Windows x64・.NET Framework 4.8 用</p>
+        </header>
+
+        <section class="card" aria-labelledby="setup-heading">
+            <div class="work-heading">
+                <h2 id="setup-heading">セットアップをダウンロード</h2>
+                <q-btn unelevated no-caps color="teal-8" href="setup.exe" label="setup.exe をダウンロード"></q-btn>
+            </div>
+            <p>setup.exe をダウンロードして実行してください。セットアップ後はスタートメニューの Work Signs から起動できます。起動時に更新を確認します。</p>
+        </section>
+
+        <section class="card" aria-labelledby="clickonce-heading">
+            <div class="work-heading">
+                <h2 id="clickonce-heading">ClickOnce で実行</h2>
+                <q-btn unelevated no-caps color="teal-8" href="WorkSignes.application" label="WorkSignes.application を開く"></q-btn>
+            </div>
+            <p>WorkSignes.application を開くと、ClickOnce で直接セットアップします。</p>
+        </section>
+    </main>
+</body>
+
+</html>

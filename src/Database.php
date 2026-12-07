@@ -24,7 +24,8 @@ final class Database
             'CREATE TABLE IF NOT EXISTS sources (' .
                 'source_id BLOB NOT NULL PRIMARY KEY, ' .
                 'user_uuid BLOB NOT NULL, ' .
-                'created_at TEXT NOT NULL)' .
+                'created_at TEXT NOT NULL, ' .
+                'enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)))' .
                 ' WITHOUT ROWID'
         );
         return $db;
@@ -44,17 +45,13 @@ final class Database
                 'host_name TEXT, ' .
                 'key_samples INTEGER, other_samples INTEGER, ' .
                 'cpu_max REAL, memory_max REAL, storage_max REAL, ' .
-                'codex_active INTEGER, claude_active INTEGER, ' .
                 'active INTEGER NOT NULL, ' .
                 // The activity of the agents as the JSON object of the agent names and 0 or 1, null without them.
                 'agents TEXT, ' .
                 'PRIMARY KEY(datetime, source_id)) WITHOUT ROWID'
         );
-        // With max() SQLite takes the other columns from the row that holds the maximum.
-        $db->exec(
-            'CREATE VIEW IF NOT EXISTS source_host AS ' .
-                'SELECT source_id, host_name, max(datetime) AS datetime FROM activity GROUP BY source_id'
-        );
+        // The index of the data sources, for the latest activity of a data source.
+        $db->exec('CREATE INDEX IF NOT EXISTS activity_source ON activity(source_id, datetime)');
         return $db;
     }
 
