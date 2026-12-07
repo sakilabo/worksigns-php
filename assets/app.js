@@ -6,8 +6,7 @@
     const parts = new Intl.DateTimeFormat('ja-JP',{timeZone:result.timeZone,day:'numeric',hour:'numeric',hourCycle:'h23'}).formatToParts(new Date(value));
     return `${Number(parts.find(part=>part.type==='day').value)}日 ${Number(parts.find(part=>part.type==='hour').value)}時`;
   };
-  const value = number => number == null ? '—' : `${Math.round(number * 100)}%`;
-  const said = (name, flag) => flag == null ? '' : ` · ${name} ${flag ? 'あり' : 'なし'}`;
+  const agents = names => names.length ? ` · エージェント ${names.join('、')}` : '';
 
   const result = JSON.parse(root.querySelector('[data-activity]').textContent);
   const grid = root.querySelector('[data-grid]');
@@ -25,7 +24,7 @@
       cell.style.gridTemplateColumns=`repeat(${perHour},minmax(0,1fr))`;
       for(let start=hourStart;start<hourStart+3600000;start+=step){
         const bucket=buckets.get(start); const block=document.createElement('span'); block.className='activity-quarter'+(!bucket?' future':bucket.activeCount>0?' active':'');
-        const description=`${date(start)}〜${date(start+step)} · `+(bucket?`キー ${bucket.keySamples} · その他 ${bucket.otherSamples} · CPU ${value(bucket.cpuMax)} · メモリ ${value(bucket.memoryMax)} · ストレージ ${value(bucket.storageMax)}${said('Codex', bucket.codexActive)}${said('Claude', bucket.claudeActive)}`:'まだ先の時間帯');
+        const description=`${date(start)}〜${date(start+step)} · `+(bucket?`キー ${bucket.keySamples} · その他 ${bucket.otherSamples}${agents(bucket.agents)}`:'まだ先の時間帯');
         block.title=description; block.tabIndex=0; block.setAttribute('role','img'); block.setAttribute('aria-label',description);
         block.addEventListener('focus',()=>root.querySelector('[data-detail]').textContent=description);
         block.addEventListener('click',()=>root.querySelector('[data-detail]').textContent=description); cell.append(block);

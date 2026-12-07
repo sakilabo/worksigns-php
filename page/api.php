@@ -149,6 +149,6 @@ $apiPage = true;
   "activity": [3, 0]
 }</code></pre>
         <p><code>activity</code> の各要素は、<code>startAt</code> から古い順に並んだ区画ごとの活動分数です。この例では最初の30分のうち3分に活動がありました。同じ分に複数のデータソースで活動があっても1分として数えます。</p>
-        <p><code>&amp;detail</code> を付けた応答では、<code>activity</code> に代わって <code>buckets</code> が返ります。各区画には、開始時刻 <code>startAt</code>、活動分数 <code>activeCount</code>、入力の合計 <code>keySamples</code>・<code>otherSamples</code>、使用率の最大値 <code>cpuMax</code>・<code>memoryMax</code>・<code>storageMax</code>、Codex と Claude Code の活動の有無 <code>codexActive</code>・<code>claudeActive</code> が含まれます。エージェントの種類を問わず、活動があった分は <code>activeCount</code> に含まれます。</p>
+        <p><code>&amp;detail</code> を付けた応答では、<code>activity</code> に代わって <code>buckets</code> が返ります。各区画には、開始時刻 <code>startAt</code>、活動分数 <code>activeCount</code>、入力の合計 <code>keySamples</code>・<code>otherSamples</code>、活動のあったエージェントの名前の配列 <code>agents</code> が含まれます。エージェントの種類を問わず、活動があった分は <code>activeCount</code> に含まれます。</p>
     </section>
 </main>

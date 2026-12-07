@@ -276,11 +276,7 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
             'activeCount' => 0,
             'keySamples' => 0,
             'otherSamples' => 0,
-            'cpuMax' => null,
-            'memoryMax' => null,
-            'storageMax' => null,
-            'codexActive' => null,
-            'claudeActive' => null,
+            'agents' => [],
         ];
     }
 
@@ -288,8 +284,7 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
     // activeCount is the number of active minutes. A minute that is active on several data sources counts once.
     $activeMinutes = [];
     $statement = Database::activity($uuid)->prepare(
-        'SELECT datetime, active, key_samples, other_samples, cpu_max, memory_max, storage_max, agents ' .
-            'FROM activity WHERE datetime BETWEEN ? AND ?'
+        'SELECT datetime, active, key_samples, other_samples, agents FROM activity WHERE datetime BETWEEN ? AND ?'
     );
     $statement->execute([(int)date('YmdHis', $firstStart), (int)date('YmdHis', $now)]);
     foreach ($statement as $row) {
@@ -308,20 +303,14 @@ function activity_summary(string $uuid, int $hours, int $blocksPerHour, ?int $no
                 $buckets[$start]['activeCount']++;
             }
         }
-        // Null as long as no data source of the block has reported the application.
+        // agents of a block are the names of the agents with activity in it, in the order they first appear.
         $agents = $row['agents'] === null ? [] : json_decode($row['agents'], true, 2, JSON_THROW_ON_ERROR);
-        foreach (['codex' => 'codexActive', 'claude-code' => 'claudeActive'] as $name => $field) {
-            // A null value of a reported agent is the same as 0.
-            if (array_key_exists($name, $agents)) $buckets[$start][$field] = $buckets[$start][$field] === true || agent_active($agents[$name]);
+        foreach ($agents as $name => $value) {
+            $name = (string)$name;
+            if (agent_active($value) && !in_array($name, $buckets[$start]['agents'], true)) $buckets[$start]['agents'][] = $name;
         }
         $buckets[$start]['keySamples'] += (int)$row['key_samples'];
         $buckets[$start]['otherSamples'] += (int)$row['other_samples'];
-        foreach (['cpu_max' => 'cpuMax', 'memory_max' => 'memoryMax', 'storage_max' => 'storageMax'] as $column => $field) {
-            if ($row[$column] !== null) {
-                $value = (float)$row[$column];
-                $buckets[$start][$field] = $buckets[$start][$field] === null ? $value : max($buckets[$start][$field], $value);
-            }
-        }
     }
 
     // timeZone is the time zone of the server, in which the activity is kept and the graph shows the times.
