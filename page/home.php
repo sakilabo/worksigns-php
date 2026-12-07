@@ -54,6 +54,7 @@ $homePage = true;
             <div class="work-actions">
                 <q-btn outline no-caps color="teal-3" href="/download/" label="ダウンロード"></q-btn>
                 <q-btn outline no-caps color="teal-3" href="/api" label="API 説明"></q-btn>
+                <q-btn outline no-caps color="teal-3" href="/privacy" label="プライバシーポリシー"></q-btn>
                 <form method="post" action="/logout">
                     <q-btn outline no-caps color="teal-3" type="submit" label="ログアウト"></q-btn>
                 </form>
