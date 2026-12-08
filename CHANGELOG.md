@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-08
+
+### Added
+
+- `POST /mcp`, the MCP server (Streamable HTTP, the protocol versions 2026-07-28 and 2025-11-25) with the tools `add_activity`, `save_activity`, `get_source_activity`, `get_user`, `get_user_activity`, `get_activity_graph` and `get_activity_week`. `add_activity` adds the activity of an agent to the default data source of the access token, in the minutes of `at`, a date and time or an array of them (now without it). The activities of the same agent in the same minute add up.
+- OAuth for MCP: `/authorize` with the login by mail, `/token`, `/register` and the metadata under `/.well-known`.
+- Access tokens, issued with OAuth or by hand, listed on `/home` and set on `/access-token?{ID}`: the name, the default data source, the tools that the token may use, enabling, disabling and deleting. A token lasts one month from the last use.
+- Names of the data sources, entered when a data source is issued and editable until the data source sends `host.name`.
+- The heat map of the activity by the day of the week and the time of the day of the last 8 weeks in 30-minute slots, on `/home` and on the public page.
+- The activity of the agents of any name in `activity.agents` (JSON), from the metric `worksigns.agents.active`. A value of 1 or more or `true` is active, `null` is the same as 0.
+- `src/cron.php`, run hourly by cron: it deletes the activity older than 180 days, the disabled data sources without data for 180 days, the accounts without a login and data for 180 days and the accounts that never logged in after their login code expired, the access tokens that have not worked for 180 days, and the files of the activity without an account.
+- Enabling and disabling a data source, the export of all the activity as JSON Lines (`/export`) and the deletion of the account (`/account`) on `/home`.
+- The API guide (`/api`) and the privacy policy (`/privacy`), linked from the top page and `/home`.
+
+### Changed
+
+- `/`, `/home` and the new pages are drawn with Vue 3.5.45 and Quasar 2.35.3 in one design.
+- With `detail`, `GET /v1/activity?{uuid}` returns `agents`, the names of the active agents of each block, instead of `codexActive` and `claudeActive`, and no longer returns `cpuMax`, `memoryMax` and `storageMax`.
+- The metrics `worksigns.codex.active` and `worksigns.claude.active` are saved as `codex` and `claude-code` of `activity.agents`. The columns `codex_active` and `claude_active` of `activity` are removed.
+- The times of the data sources are passed to the pages in ISO 8601.
+- An existing `data/users.sqlite` needs the column `name TEXT` in `sources`, and an existing `activity` table needs the column `agents TEXT` without `codex_active` and `claude_active`.
+
 ## [0.5.2] - 2026-11-16
 
 ### Changed
