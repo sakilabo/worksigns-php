@@ -32,7 +32,7 @@ function print_activity_week(string $uuid): void
 ?>
     <section class="activity-week card" aria-labelledby="activity-week-heading">
         <h2 id="activity-week-heading">曜日と時間帯の統計</h2>
-        <p class="activity-note">直近の記録から<?= $summary['hours'] ?>時間 · 30分あたりの平均の活動分数 · <?= h($summary['timeZone']) ?></p>
+        <p class="activity-note">直近の記録から<?= intdiv($summary['hours'], 168) ?>週間 · 30分毎の活動割合 · <?= h($summary['timeZone']) ?></p>
         <div class="activity-frame">
             <div class="activity-scroll">
                 <div class="week-grid" data-week-grid></div>
