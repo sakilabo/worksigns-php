@@ -16,20 +16,12 @@ if ($user === null || (int)$user['activity_public'] !== 1) {
 $hours = filter_input(INPUT_GET, 'h', FILTER_VALIDATE_INT, ['options' => ['default' => 72, 'min_range' => 1]]);
 $blocksPerHour = blocks_per_hour(filter_input(INPUT_GET, 'b', FILTER_VALIDATE_INT, ['options' => ['default' => 4, 'min_range' => 1]]));
 try {
-    $summary = activity_summary($uuid, $hours, $blocksPerHour);
+    $summary = activity_api($uuid, $hours, $blocksPerHour, filter_has_var(INPUT_GET, 'detail'));
 } catch (InvalidArgumentException $error) {
     http_response_code(400);
     header('Content-Type: text/plain; charset=UTF-8');
     echo $error->getMessage();
     return;
-}
-if (!filter_has_var(INPUT_GET, 'detail')) {
-    $summary = [
-        'startAt' => $summary['startAt'],
-        'hours' => $summary['hours'],
-        'bucketMinutes' => $summary['bucketMinutes'],
-        'activity' => array_column($summary['buckets'], 'activeCount'),
-    ];
 }
 header('Content-Type: application/json; charset=UTF-8');
 echo json_encode($summary, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

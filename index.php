@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // The router. For pages and for the API, the path is the name of the file in page/:
-// /home is page/home.php and / is page/index.php.
+// /home is page/home.php and / is page/index.php. The paths under /.well-known are the files in page/.well-known.
 // The API is run and nothing else: its file answers by itself, also to its errors.
 // A page prints the content of <body> and this file puts it into the HTML document.
 // For an error the content is the message that print_error() prints.
@@ -12,7 +12,7 @@ require_once __DIR__ . '/src/bootstrap.php';
 
 $path = rawurldecode((string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
 $file = __DIR__ . '/page' . ($path === '/' ? '/index' : $path) . '.php';
-$found = ($path === '/' || preg_match('#^(/[0-9A-Za-z_-]+)+$#', $path) === 1) && is_file($file);
+$found = ($path === '/' || preg_match('#^(/\.well-known)?(/[0-9A-Za-z_-]+)+$#', $path) === 1) && is_file($file);
 if (!$found) http_response_code(404);
 
 // The API. The file answers by itself, nothing of the page output below applies to it.
@@ -43,7 +43,9 @@ try {
     print_error('処理を完了できませんでした。');
 }
 $body = ob_get_clean();
-$quasarPage = isset($homePage) ? 'home' : (isset($loginPage) ? 'login' : null);
+// A page of Quasar sets the name of its script in $quasarPage, or $homePage or $loginPage for home.js and login.js.
+// $homePage gives the style of the home page, $loginPage the one of the public pages.
+$quasarPage ??= isset($homePage) ? 'home' : (isset($loginPage) ? 'login' : null);
 $publicPage = isset($loginPage) || isset($apiPage);
 $pageClass = isset($homePage) ? 'work-home-page' : ($publicPage ? 'work-public-page' : '');
 ?>
@@ -68,6 +70,7 @@ $pageClass = isset($homePage) ? 'work-home-page' : ($publicPage ? 'work-public-p
     <?php if ($quasarPage !== null): ?>
         <script src="/assets/vendor/vue-3.5.45/vue.global.prod.js" defer></script>
         <script src="/assets/vendor/quasar-2.35.3/quasar.umd.prod.js" defer></script>
+        <script src="/assets/copy-button.js" defer></script>
         <script src="/assets/<?= h($quasarPage) ?>.js" defer></script>
     <?php endif; ?>
     <script src="/assets/app.js" defer></script>

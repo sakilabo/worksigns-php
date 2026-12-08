@@ -13,27 +13,38 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 
 ## 画面とエンドポイント
 
-`index.php` がルーターです。`.htaccess` は、`.` で始まるパス（`.git`・`.vscode` など。`.well-known` を除く）と、`data`・`src`・`page`・`tests` の下への要求を 403 にし（`src`・`page` は `index.php` が読み込むもので、直接は返さない）、実在しないパスの要求を `index.php` へ渡し、`index.php` がパスと同じ名前の `page/` のファイルを読み込みます。`/` は `page/index.php` です。対応するファイルがなければ404です。
+`index.php` がルーターです。`.htaccess` は、`.` で始まるパス（`.git`・`.vscode` など。`.well-known` を除く）と、`data`・`src`・`page`・`tests` の下への要求を 403 にし（`src`・`page` は `index.php` が読み込むもので、直接は返さない）、実在しないパスの要求を `index.php` へ渡し、`index.php` がパスと同じ名前の `page/` のファイルを読み込みます。`/` は `page/index.php`、`/.well-known/…` は `page/.well-known/…` です。対応するファイルがなければ404です。
 
 - `page/index.php`
   - `GET /`：ログイン（メールアドレスの入力）、ダウンロード・API 説明・プライバシーポリシーへのボタン。Vue と Quasar で描画する
   - `POST /`：ログインURLのメール送信。未登録のメールアドレスはユーザーを追加。同じページに結果を表示
   - ログイン済みの場合は `/home` へ移る
 - `page/login.php`
-  - `GET /login?{ワンタイムコード}`：ログイン。ログイン後は `/home` へ移る
+  - `GET /login?{ワンタイムコード}`：ログイン。ログイン後は `/home` へ移る。`&authorize={要求のコード}` があれば OAuth の認可画面へ移る
 - `page/logout.php`
   - `POST /logout`：ログアウト。`/` へ移る
 - `page/privacy.php`
   - `GET /privacy`：プライバシーポリシー。`/` と `/home` のページからリンクする
 - `page/home.php`
-  - `GET /home`：認証済み画面（Windows アプリのダウンロードページとプライバシーポリシーへのリンク、公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、曜日と時間帯の統計、データソース（データソースID、名前、作成日時、最終送信日時、有効と無効の切替）、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
+  - `GET /home`：認証済み画面（Windows アプリのダウンロードページとプライバシーポリシーへのリンク、公開設定、共有ページとアクティビティ取得 API の URL、アクティビティグラフ、曜日と時間帯の統計、データソース（データソースID、名前、作成日時、最終送信日時、有効と無効の切替、名前を入力しての発行、名前の編集）、アクセストークン（一覧、有効と無効の切替、名前を入力しての手動の発行）、ログアウトボタン）。PHP が渡す画面データを、同梱の Vue 3.5.45 と Quasar 2.35.3 で描画する
   - `POST /home`：公開設定の変更（`activity_public` があれば公開）。JSON（`{"activityPublic": …}`、未ログインは401と `{"error": …}`）で答える。画面はページを読み直さずにトグルを切り替える
 - `page/api.php`
   - `GET /api`：計測値の送信方法とアクティビティの取得方法。ログインは不要。トップページと `/home` からリンクする
 - `page/activity.php`
   - `GET /activity?{UUID}`：公開ページ（アクティビティグラフ、曜日と時間帯の統計）
 - `page/sources.php`
-  - `POST /sources`：データソースIDの発行（`/home` へ戻す）。`source_id` があればそのデータソースの有効（`enabled` あり）と無効の切替で、JSON（`{"enabled": …}`、未ログインは401、見つからなければ404と `{"error": …}`）で答える。画面はページを読み直さずにトグルを切り替える
+  - `POST /sources`：`name` の名前でデータソースIDを発行する。`source_id` と `name` があれば名前の変更（`host.name` が送られるまで）、`source_id` だけなら有効（`enabled` あり）と無効の切替。JSON（`{"source": …}`、エラーは `{"error": …}`）で答え、画面はページを読み直さずに表を更新する
+- `page/access-token.php`
+  - `GET /access-token?{ID}`：アクセストークンの設定画面（名前、MCP サーバーの URL、手動で発行したもののトークンの値、有効の切替、デフォルトのデータソース、ツールの許可、削除）
+  - `POST /access-token`：JSON の `action`（`issue`・`name`・`default_source`・`denied_tools`・`enabled`・`delete`）でアクセストークンを操作し、JSON で答える
+- `page/authorize.php`
+  - `GET /authorize`・`POST /authorize`：OAuth の認可エンドポイントと認可画面（メールでのログイン、アクセストークンの名前とデフォルトのデータソースの選択、許可と拒否）
+- `page/token.php`・`page/register.php`
+  - `POST /token`：OAuth のトークンエンドポイント。`POST /register`：OAuth のクライアント登録
+- `page/.well-known/oauth-authorization-server.php`・`page/.well-known/oauth-protected-resource/mcp.php`
+  - OAuth の認可サーバーと保護リソースのメタデータ
+- `page/mcp.php`
+  - `POST /mcp`：MCP サーバー。`Authorization: Bearer {アクセストークン}` で認証する
 - `page/export.php`
   - `GET /export`：ログインのアクティビティの全件を JSON Lines でダウンロードさせる。gzip を受け付けるクライアントには gzip で送る。未ログインは `/` へ移る
 - `page/account.php`
@@ -44,8 +55,12 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
   - `GET /v1/activity?{UUID}`：公開しているユーザーのアクティビティのJSON。API
 - `index.php`：ルーター。パスから `page/` のファイルを決め、パスを検査する（見つからなければ404）。ここまでがAPIとページで共通。`$apiPrefixes`（`['/v1']`）のパスはAPIで、ファイルを実行して終了する。それ以外はページで、出力をHTMLの文書（`<!doctype html>` から `</html>`、ここに1つだけ書く）に入れて返す。ページのエラーは、ファイルが `http_response_code()` でステータスを設定し、`print_error()` でエラーの文言を出力する。APIのエラーは、APIのファイルが自分で応答する。ページがHTMLを出さずに応答するとき（リダイレクト）は、ページが `exit` で終わる
 - `src/bootstrap.php`：`index.php` が読み込む。定数、セッションの設定、ユーザー・データソース・集計・ログインの関数
+- `src/oauth.php`：OAuth（クライアント、認可の要求、認可コード）の関数
+- `src/access_tokens.php`：アクセストークンの発行、使用、設定、削除の関数
+- `src/mcp.php`：MCP のプロトコルとツール
+- `src/copy-button.php`：Quasar のページのコピーボタンのテンプレート（`assets/copy-button.js`）
 - `src/graph.php`：アクティビティグラフを出力する関数 `print_activity_graph()` と、曜日と時間帯の統計のヒートマップを出力する関数 `print_activity_week()`。`/home` と `/activity` が呼ぶ
-- `src/cron.php`：定期処理。PHP のコマンドラインで実行し、全てのアカウントの `RETENTION_DAYS`（180日）より前のアクティビティ、データの送信が `RETENTION_DAYS` なかった無効なデータソース、ログインとデータの送信のどちらもない状態が `RETENTION_DAYS` 続いたアカウントとログインコードが期限切れになった一度もログインしていないアカウント、アカウントのない `data/{UUID}.sqlite` を削除する
+- `src/cron.php`：定期処理。PHP のコマンドラインで実行し、全てのアカウントの `RETENTION_DAYS`（180日）より前のアクティビティ、データの送信が `RETENTION_DAYS` なかった無効なデータソース、ログインとデータの送信のどちらもない状態が `RETENTION_DAYS` 続いたアカウントとログインコードが期限切れになった一度もログインしていないアカウント、使えなくなってから `RETENTION_DAYS` たったアクセストークンと期限切れの OAuth の要求、アカウントのない `data/{UUID}.sqlite` を削除する
 
 ルートの直下のPHPは `index.php` だけです。関数の定義は `src`、ページは `page` に置きます。
 
@@ -79,8 +94,8 @@ OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで�
 ## ローカル確認
 
 ```powershell
-C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite tests/run.php
-C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -S 127.0.0.1:8080
+C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -d extension=mbstring -d extension=openssl tests/run.php
+C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -d extension=mbstring -d extension=openssl -S 127.0.0.1:8080
 ```
 
 リポジトリのルートで起動します。PHP内蔵サーバーは、実在しないパスの要求を `index.php` へ渡すので、`.htaccess` なしでルーターが動作します。

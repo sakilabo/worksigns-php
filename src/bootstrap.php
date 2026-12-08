@@ -172,10 +172,13 @@ function use_login_code(string $code, ?int $now = null): ?string
     return $statement->rowCount() === 1 ? uuid_text($uuid) : null;
 }
 
-function send_login_url(string $email, string $code): void
+// Sends the login URL of the code by mail. With the code of an authorization request of OAuth the URL has it in authorize,
+// and the login goes on to the request (/authorize?request={code}) instead of /home.
+function send_login_url(string $email, string $code, ?string $authorize = null): void
 {
     $subject = 'Work Signs login';
-    $body = "Work SignsのログインURLです。有効期限は10分です。\r\n\r\n" . BASE_URL . '/login?' . $code . "\r\n";
+    $url = BASE_URL . '/login?' . $code . ($authorize === null ? '' : '&authorize=' . rawurlencode($authorize));
+    $body = "Work SignsのログインURLです。有効期限は10分です。\r\n\r\n" . $url . "\r\n";
     if (!mail($email, $subject, $body, "From: noreply@sakilabo.jp\r\nContent-Type: text/plain; charset=UTF-8")) {
         throw new RuntimeException('メールを送信できませんでした。');
     }
@@ -189,16 +192,63 @@ function set_activity_public(string $uuid, bool $public): void
     $statement->execute();
 }
 
-// Issues a data source UUID for the login UUID.
-function create_source(string $uuid): string
+// The default name of a new data source of the login UUID: 新しいデータソース, or with the first number from 2 that no name of its data sources has.
+function new_source_name(string $uuid): string
+{
+    $statement = Database::users()->prepare('SELECT name FROM sources WHERE user_uuid = ? AND name IS NOT NULL');
+    $statement->bindValue(1, uuid_bytes($uuid), PDO::PARAM_LOB);
+    $statement->execute();
+    $names = array_flip($statement->fetchAll(PDO::FETCH_COLUMN));
+    $name = '新しいデータソース';
+    for ($number = 2; isset($names[$name]); $number++) $name = '新しいデータソース ' . $number;
+    return $name;
+}
+
+// The name of a data source: the text without the spaces around it, at most 100 characters, or null without a name.
+// Throws InvalidArgumentException for a text that is not UTF-8.
+function source_name(?string $name): ?string
+{
+    $name = trim((string)$name);
+    if (preg_match('//u', $name) !== 1) throw new InvalidArgumentException('データソースの名前を確認してください。');
+    return $name === '' ? null : mb_substr($name, 0, 100);
+}
+
+// Issues a data source UUID for the login UUID, with the name.
+function create_source(string $uuid, ?string $name = null): string
 {
     $source = new_uuid();
-    $statement = Database::users()->prepare('INSERT INTO sources(source_id, user_uuid, created_at) VALUES(?, ?, ?)');
+    $statement = Database::users()->prepare('INSERT INTO sources(source_id, user_uuid, created_at, name) VALUES(?, ?, ?, ?)');
     $statement->bindValue(1, uuid_bytes($source), PDO::PARAM_LOB);
     $statement->bindValue(2, uuid_bytes($uuid), PDO::PARAM_LOB);
     $statement->bindValue(3, date(DATE_ATOM));
+    $name = source_name($name);
+    $statement->bindValue(4, $name, $name === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
     $statement->execute();
     return $source;
+}
+
+// The latest host name that the data source of the login UUID has sent, or null when it has sent none.
+function source_host_name(string $uuid, string $source): ?string
+{
+    $statement = Database::activity($uuid)->prepare('SELECT host_name FROM activity WHERE source_id = ? AND host_name IS NOT NULL ORDER BY datetime DESC LIMIT 1');
+    $statement->bindValue(1, uuid_bytes($source), PDO::PARAM_LOB);
+    $statement->execute();
+    $host = $statement->fetchColumn();
+    return $host === false ? null : $host;
+}
+
+// Renames the data source of the login UUID. The name can be changed until the data source sends a host name.
+// Returns false when the login UUID has no such data source or the data source has sent a host name.
+function set_source_name(string $uuid, string $source, ?string $name): bool
+{
+    $name = source_name($name);
+    if (!is_uuid($source) || source_host_name($uuid, $source) !== null) return false;
+    $statement = Database::users()->prepare('UPDATE sources SET name = ? WHERE source_id = ? AND user_uuid = ?');
+    $statement->bindValue(1, $name, $name === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+    $statement->bindValue(2, uuid_bytes($source), PDO::PARAM_LOB);
+    $statement->bindValue(3, uuid_bytes($uuid), PDO::PARAM_LOB);
+    $statement->execute();
+    return $statement->rowCount() === 1;
 }
 
 // The login UUID the valid data source belongs to, or null when the data source is invalid:
@@ -228,25 +278,30 @@ function set_source_enabled(string $uuid, string $source, bool $enabled): bool
 }
 
 // The data sources of the login UUID in the order of issue, each with whether it is enabled, the time of its issue in the server time zone,
-// and the host name and the time of its latest activity (null without the activity), which the index activity_source finds.
+// the time of its latest activity (null without the activity) and its name: the latest host name that it has sent, or else the name given when it was issued.
+// The name can be edited until a host name is sent. The index activity_source finds the rows of a data source.
 function user_sources(string $uuid): array
 {
-    $statement = Database::users()->prepare('SELECT source_id, created_at, enabled FROM sources WHERE user_uuid = ? ORDER BY created_at, source_id');
+    $statement = Database::users()->prepare('SELECT source_id, created_at, enabled, name FROM sources WHERE user_uuid = ? ORDER BY created_at, source_id');
     $statement->bindValue(1, uuid_bytes($uuid), PDO::PARAM_LOB);
     $statement->execute();
     $rows = $statement->fetchAll();
-    $latest = Database::activity($uuid)->prepare('SELECT datetime, host_name FROM activity WHERE source_id = ? ORDER BY datetime DESC LIMIT 1');
+    $latest = Database::activity($uuid)->prepare('SELECT max(datetime) FROM activity WHERE source_id = ?');
+    $timeZone = new DateTimeZone(date_default_timezone_get());
     $sources = [];
     foreach ($rows as $row) {
         $latest->bindValue(1, $row['source_id'], PDO::PARAM_LOB);
         $latest->execute();
-        $activity = $latest->fetch();
+        $datetime = $latest->fetchColumn();
         $latest->closeCursor();
+        $source = uuid_text($row['source_id']);
+        $host = source_host_name($uuid, $source);
         $sources[] = [
-            'source_id' => uuid_text($row['source_id']),
-            'host_name' => $activity === false ? null : $activity['host_name'],
-            'created_at' => (new DateTimeImmutable($row['created_at']))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i'),
-            'last_sent_at' => $activity === false ? null : DateTimeImmutable::createFromFormat('YmdHis', (string)$activity['datetime'])->format('Y-m-d H:i'),
+            'source_id' => $source,
+            'name' => $host ?? $row['name'],
+            'name_editable' => $host === null,
+            'created_at' => (new DateTimeImmutable($row['created_at']))->setTimezone($timeZone)->format(DATE_ATOM),
+            'last_sent_at' => $datetime === null || $datetime === false ? null : DateTimeImmutable::createFromFormat('!YmdHis', (string)$datetime, $timeZone)->format(DATE_ATOM),
             'enabled' => (int)$row['enabled'] === 1,
         ];
     }
@@ -367,30 +422,50 @@ function activity_week_summary(string $uuid): array
     ];
 }
 
+// The columns of the records of the activity that are exported and read with MCP.
+const ACTIVITY_RECORD_COLUMNS = 'datetime, source_id, host_name, key_samples, other_samples, cpu_max, memory_max, storage_max, active, agents';
+
+// A record of the activity as it is exported: datetime is ISO 8601 with the offset of the time zone of the server,
+// source_id is the text of the UUID and agents is the JSON object or null.
+function activity_record(array $row): array
+{
+    $row['datetime'] = DateTimeImmutable::createFromFormat('!YmdHis', (string)$row['datetime'], new DateTimeZone(date_default_timezone_get()))->format(DATE_ATOM);
+    $row['source_id'] = uuid_text($row['source_id']);
+    $row['agents'] = $row['agents'] === null ? null : json_decode($row['agents'], false, 2, JSON_THROW_ON_ERROR);
+    return $row;
+}
+
 // Prints all the activity of the login UUID as JSON Lines, a record on a line in the order of the time.
-// datetime is ISO 8601 with the offset of the time zone of the server.
 function print_activity_jsonl(string $uuid): void
 {
-    $timeZone = new DateTimeZone(date_default_timezone_get());
-    $statement = Database::activity($uuid)->query(
-        'SELECT datetime, source_id, host_name, key_samples, other_samples, cpu_max, memory_max, storage_max, active, agents ' .
-            'FROM activity ORDER BY datetime, source_id'
-    );
+    $statement = Database::activity($uuid)->query('SELECT ' . ACTIVITY_RECORD_COLUMNS . ' FROM activity ORDER BY datetime, source_id');
     foreach ($statement as $row) {
-        $row['datetime'] = DateTimeImmutable::createFromFormat('!YmdHis', (string)$row['datetime'], $timeZone)->format(DATE_ATOM);
-        $row['source_id'] = uuid_text($row['source_id']);
-        $row['agents'] = $row['agents'] === null ? null : json_decode($row['agents'], false, 2, JSON_THROW_ON_ERROR);
-        echo json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR), "\n";
+        echo json_encode(activity_record($row), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR), "
+";
     }
 }
 
-// Deletes the account of the login UUID with its data sources and its data/{UUID}.sqlite.
+// The answer of the API GET /v1/activity?{UUID}: the start time, the hours, the minutes of a block and the active minutes of each block,
+// or with $detail the summary of activity_summary(). Throws InvalidArgumentException for invalid hours and blocks.
+function activity_api(string $uuid, int $hours, int $blocksPerHour, bool $detail): array
+{
+    $summary = activity_summary($uuid, $hours, $blocksPerHour);
+    if ($detail) return $summary;
+    return [
+        'startAt' => $summary['startAt'],
+        'hours' => $summary['hours'],
+        'bucketMinutes' => $summary['bucketMinutes'],
+        'activity' => array_column($summary['buckets'], 'activeCount'),
+    ];
+}
+
+// Deletes the account of the login UUID with its access tokens, its data sources and its data/{UUID}.sqlite.
 function delete_account(string $uuid): void
 {
     $db = Database::users();
     $db->beginTransaction();
     try {
-        foreach (['DELETE FROM sources WHERE user_uuid = ?', 'DELETE FROM users WHERE uuid = ?'] as $sql) {
+        foreach (['DELETE FROM access_tokens WHERE user_uuid = ?', 'DELETE FROM sources WHERE user_uuid = ?', 'DELETE FROM users WHERE uuid = ?'] as $sql) {
             $statement = $db->prepare($sql);
             $statement->bindValue(1, uuid_bytes($uuid), PDO::PARAM_LOB);
             $statement->execute();
@@ -471,4 +546,56 @@ function save_activity(array $rows, ?int $now = null): void
         }
         delete_old_activity($uuid, $now);
     }
+}
+
+// Adds the activities of the agent at the times (Unix times, now without them) to the data source of the login UUID, for add_activity of MCP:
+// for each time, the value of the agent in agents of its minute is increased by 1 (true is 1, false and null are 0), so the times of the same minute add up.
+// active is 1 and the host name is written when it is given. The other columns of a new record are null.
+// Returns the data source and the recorded minutes in ISO 8601 with the agents of each minute, in the order of the time.
+function add_agent_activity(string $uuid, string $source, string $agent, ?string $host, array $times = [], ?int $now = null): array
+{
+    $now ??= time();
+    $agent = mb_substr(trim($agent), 0, 100);
+    $counts = [];
+    foreach ($times === [] ? [$now] : $times as $time) {
+        $datetime = (int)date('YmdHi00', $time);
+        $counts[$datetime] = ($counts[$datetime] ?? 0) + 1;
+    }
+    ksort($counts);
+    $db = Database::activity($uuid);
+    $timeZone = new DateTimeZone(date_default_timezone_get());
+    $records = [];
+    $db->exec('BEGIN IMMEDIATE');
+    try {
+        $select = $db->prepare('SELECT agents FROM activity WHERE datetime = ? AND source_id = ?');
+        $upsert = $db->prepare(
+            'INSERT INTO activity(datetime, source_id, host_name, active, agents) VALUES(?, ?, ?, 1, ?) ' .
+                'ON CONFLICT(datetime, source_id) DO UPDATE SET host_name = coalesce(excluded.host_name, host_name), active = 1, agents = excluded.agents'
+        );
+        foreach ($counts as $datetime => $count) {
+            $select->bindValue(1, $datetime, PDO::PARAM_INT);
+            $select->bindValue(2, uuid_bytes($source), PDO::PARAM_LOB);
+            $select->execute();
+            $current = $select->fetchColumn();
+            $select->closeCursor();
+            $agents = $current === false || $current === null ? [] : json_decode($current, true, 2, JSON_THROW_ON_ERROR);
+            $value = $agents[$agent] ?? 0;
+            $agents[$agent] = (is_bool($value) || $value === null ? (int)$value : $value) + $count;
+            $upsert->bindValue(1, $datetime, PDO::PARAM_INT);
+            $upsert->bindValue(2, uuid_bytes($source), PDO::PARAM_LOB);
+            $upsert->bindValue(3, $host, $host === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $upsert->bindValue(4, json_encode($agents, JSON_FORCE_OBJECT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+            $upsert->execute();
+            $records[] = [
+                'datetime' => DateTimeImmutable::createFromFormat('!YmdHis', (string)$datetime, $timeZone)->format(DATE_ATOM),
+                'agents' => (object)$agents,
+            ];
+        }
+        $db->exec('COMMIT');
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->exec('ROLLBACK');
+        throw $error;
+    }
+    delete_old_activity($uuid, $now);
+    return ['source_id' => $source, 'records' => $records];
 }

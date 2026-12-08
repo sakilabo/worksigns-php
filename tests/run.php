@@ -10,6 +10,7 @@ mkdir($testData, 0777, true);
 define('DATA_DIR', $testData);
 define('ROOT_DIR', dirname(__DIR__));
 require_once dirname(__DIR__) . '/src/bootstrap.php';
+require_once dirname(__DIR__) . '/src/mcp.php';
 
 function check(bool $condition, string $name): void
 {
@@ -113,12 +114,24 @@ check((int)$db->query('SELECT count(*) FROM activity')->fetchColumn() === 2, 'Re
 
 save_activity(Otlp::decode(payload($first, 'PC-1B', '1789605420000000000', 0, 0, null), 'application/json'));
 $sources = user_sources($user['uuid']);
-check(count($sources) === 2 && array_column($sources, 'host_name', 'source_id') == [$first => 'PC-1B', $second => null], 'Latest host name per data source');
+check(count($sources) === 2 && array_column($sources, 'name', 'source_id') == [$first => 'PC-1B', $second => null] && array_column($sources, 'name_editable', 'source_id') == [$first => false, $second => true], 'Latest host name per data source');
 $unusedSource = create_source($user['uuid']);
 $createdAt = array_column(user_sources($user['uuid']), 'created_at', 'source_id');
-check(is_string($createdAt[$unusedSource]) && $createdAt[$unusedSource] === date('Y-m-d H:i', strtotime($createdAt[$unusedSource])), 'Issue time per data source');
+check(is_string($createdAt[$unusedSource]) && $createdAt[$unusedSource] === date(DATE_ATOM, strtotime($createdAt[$unusedSource])), 'Issue time per data source');
 $lastSent = array_column(user_sources($user['uuid']), 'last_sent_at', 'source_id');
-check($lastSent[$first] === date('Y-m-d H:i', 1789605420) && $lastSent[$second] === date('Y-m-d H:i', 1789605360) && $lastSent[$unusedSource] === null, 'Time of the latest activity per data source');
+check($lastSent[$first] === date(DATE_ATOM, 1789605420) && $lastSent[$second] === date(DATE_ATOM, 1789605360) && $lastSent[$unusedSource] === null, 'Time of the latest activity per data source');
+// The names of the data sources.
+$nameUser = register_email('names@example.com')['uuid'];
+check(new_source_name($nameUser) === '新しいデータソース', 'The first default name of a data source');
+$namedSource = create_source($nameUser, ' 新しいデータソース ');
+check(new_source_name($nameUser) === '新しいデータソース 2', 'The default name of a data source has the next number');
+$unnamedSource = create_source($nameUser, '  ');
+check(array_column(user_sources($nameUser), 'name', 'source_id')[$unnamedSource] === null && new_source_name($nameUser) === '新しいデータソース 2', 'A data source without a name has null');
+check(set_source_name($nameUser, $unnamedSource, '') && array_column(user_sources($nameUser), 'name', 'source_id')[$unnamedSource] === null, 'The name of a data source is removed with an empty name');
+check(set_source_name($nameUser, $namedSource, '作業用 PC') && array_column(user_sources($nameUser), 'name', 'source_id')[$namedSource] === '作業用 PC', 'A data source is renamed before it sends a host name');
+save_activity(Otlp::decode(payload($namedSource, 'PC-NAME', (string)(time() * 1000000000), 1, 0, null), 'application/json'));
+$namedRow = array_column(user_sources($nameUser), null, 'source_id')[$namedSource];
+check($namedRow['name'] === 'PC-NAME' && $namedRow['name_editable'] === false && !set_source_name($nameUser, $namedSource, '別の名前'), 'The host name replaces the name and the name cannot be changed after it');
 
 $summary = activity_summary($user['uuid'], 1, 4, (new DateTimeImmutable('2026-09-17 09:40:00+09:00'))->getTimestamp());
 check(count($summary['buckets']) === 4 && $summary['hours'] === 1 && $summary['timeZone'] === date_default_timezone_get() && $summary['bucketMinutes'] === 15, 'Summary blocks');
@@ -284,14 +297,20 @@ $idleRecent = time() - 179 * 86400;
 use_login_code(issue_login_code($idleUsers['login'], $idleRecent), $idleRecent);
 use_login_code(issue_login_code($idleUsers['sent'], $idleOld), $idleOld);
 save_activity(Otlp::decode(payload(create_source($idleUsers['sent']), null, $idleRecent . '000000000', 1, 0, null), 'application/json'), $idleRecent);
+// The access tokens of the script: one disabled 181 days ago is deleted, one disabled 179 days ago is kept.
+$cronTokenUser = register_email('cron-token@example.com')['uuid'];
+$cronTokens = ['old' => issue_access_token($cronTokenUser, 'old'), 'recent' => issue_access_token($cronTokenUser, 'recent')];
+set_access_token_enabled($cronTokenUser, $cronTokens['old'], false, time() - 181 * 86400);
+set_access_token_enabled($cronTokenUser, $cronTokens['recent'], false, time() - 179 * 86400);
 // The accounts used after the script wait for their login.
-foreach ([$switchUser, $scriptUsers['nologin'], $scriptUsers['nofile']] as $uuid) issue_login_code($uuid);
+foreach ([$switchUser, $scriptUsers['nologin'], $scriptUsers['nofile'], $cronTokenUser] as $uuid) issue_login_code($uuid);
 // The script runs in its own scope, so its variables do not replace the ones of the tests.
 ob_start();
 (function (): void {
     require dirname(__DIR__) . '/src/cron.php';
 })();
 $cronOutput = ob_get_clean();
+check(find_access_token($cronTokenUser, $cronTokens['old']) === null && find_access_token($cronTokenUser, $cronTokens['recent']) !== null && str_contains($cronOutput, ' deleted the access token ' . $cronTokens['old'] . ', which has not worked for 180 days'), 'An access token that has not worked for 180 days is deleted');
 check(str_contains($cronOutput, "deleted {$unowned}.sqlite") && !is_file($testData . '/' . $unowned . '.sqlite') && !is_file($testData . '/' . $unowned . '.sqlite-journal'), 'The sqlite file without an account is deleted');
 check(is_file($testData . '/' . strtolower($user['uuid']) . '.sqlite') && is_file($testData . '/users.sqlite'), 'The sqlite files of an account and the users are kept');
 $scriptCount = fn(string $name): int => (int)Database::activity($scriptUsers[$name])->query('SELECT count(*) FROM activity')->fetchColumn();
@@ -330,6 +349,135 @@ $deleteSource = create_source($deleteUser);
 save_activity(Otlp::decode(payload($deleteSource, null, (string)(time() * 1000000000), 1, 0, null), 'application/json'));
 delete_account($deleteUser);
 check(find_user($deleteUser) === null && source_user($deleteSource) === null && !is_file($testData . '/' . $deleteUser . '.sqlite') && find_user($exportUser) !== null, 'An account is deleted with its data sources and its file');
+
+// The access tokens issued by hand.
+$tokenNow = (new DateTimeImmutable('2026-12-08 10:00:30', new DateTimeZone(date_default_timezone_get())))->getTimestamp();
+$tokenUser = register_email('token@example.com')['uuid'];
+$tokenSource = create_source($tokenUser, 'MCP');
+check(new_access_token_name($tokenUser) === '新しいアクセストークン', 'The first default name of an access token');
+$tokenId = issue_access_token($tokenUser, '新しいアクセストークン', $tokenNow);
+check(new_access_token_name($tokenUser) === '新しいアクセストークン 2', 'The default name of an access token has the next number');
+$tokenView = find_access_token($tokenUser, $tokenId, $tokenNow);
+check($tokenView['client_name'] === null && strlen($tokenView['token']) > 20 && $tokenView['enabled'] && $tokenView['denied_tools'] === [] && $tokenView['default_source'] === null && $tokenView['expires_at'] === date(DATE_ATOM, strtotime('+1 month', $tokenNow)), 'An access token issued by hand');
+check(!array_key_exists('token', user_access_tokens($tokenUser, $tokenNow)[0]), 'The list of the access tokens has no values of the tokens');
+check(find_access_token(register_email('other@example.com')['uuid'], $tokenId) === null, 'An access token of another user is not found');
+$bearer = $tokenView['token'];
+$later = $tokenNow + 10 * 86400;
+$used = use_access_token($bearer, $later);
+check($used['uuid'] === $tokenUser && $used['id'] === $tokenId && find_access_token($tokenUser, $tokenId, $later)['expires_at'] === date(DATE_ATOM, strtotime('+1 month', $later)), 'A use makes the access token last one month from the use');
+check(use_access_token($bearer, strtotime('+2 months', $later)) === null && !find_access_token($tokenUser, $tokenId, strtotime('+2 months', $later))['enabled'], 'An expired access token does not work');
+check(set_access_token_enabled($tokenUser, $tokenId, false, $later) && use_access_token($bearer, $later) === null, 'A disabled access token does not work');
+$enabledAt = strtotime('+3 months', $later);
+check(set_access_token_enabled($tokenUser, $tokenId, true, $enabledAt) && use_access_token($bearer, $enabledAt) !== null, 'An access token that is enabled again works for one month');
+check(set_access_token_name($tokenUser, $tokenId, ' Codex ') && find_access_token($tokenUser, $tokenId)['name'] === 'Codex', 'An access token is renamed');
+$unnamedToken = issue_access_token($tokenUser, null);
+check(find_access_token($tokenUser, $unnamedToken)['name'] === null && new_access_token_name($tokenUser) === '新しいアクセストークン' && set_access_token_name($tokenUser, $tokenId, '') && find_access_token($tokenUser, $tokenId)['name'] === null && set_access_token_name($tokenUser, $tokenId, 'Codex'), 'An access token without a name has null');
+delete_access_token($tokenUser, $unnamedToken);
+check(!set_access_token_default_source($tokenUser, $tokenId, $first) && set_access_token_default_source($tokenUser, $tokenId, strtoupper($tokenSource)) && find_access_token($tokenUser, $tokenId)['default_source'] === $tokenSource, 'The default data source is one of the user');
+check(set_access_token_denied_tools($tokenUser, $tokenId, ['get_user', 'unknown'], mcp_tool_names()) && find_access_token($tokenUser, $tokenId)['denied_tools'] === ['get_user'], 'The tools that are not allowed are known tools');
+
+// MCP.
+$mcpToken = use_access_token($bearer, $enabledAt);
+[$status, $response] = mcp_http($mcpToken, ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => ['_meta' => ['io.modelcontextprotocol/protocolVersion' => MCP_PROTOCOL_VERSION, 'io.modelcontextprotocol/clientCapabilities' => []]]], ['version' => MCP_PROTOCOL_VERSION, 'method' => 'tools/list', 'name' => null]);
+$listed = array_column($response['result']['tools'] ?? [], 'name');
+check($status === 200 && !in_array('get_user', $listed, true) && in_array('add_activity', $listed, true) && !array_key_exists('label', $response['result']['tools'][0]) && $response['result']['cacheScope'] === 'private', 'tools/list leaves out the tools that are not allowed');
+[$status, $response] = mcp_http($mcpToken, ['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/call', 'params' => ['name' => 'get_user', 'arguments' => [], '_meta' => ['io.modelcontextprotocol/protocolVersion' => MCP_PROTOCOL_VERSION, 'io.modelcontextprotocol/clientCapabilities' => []]]], ['version' => MCP_PROTOCOL_VERSION, 'method' => 'tools/call', 'name' => 'get_user']);
+check(($response['error']['code'] ?? null) === -32602, 'A tool that is not allowed cannot be called');
+set_access_token_denied_tools($tokenUser, $tokenId, [], mcp_tool_names());
+$mcpToken = use_access_token($bearer, $enabledAt);
+$addAt = (new DateTimeImmutable('2026-12-08 11:05:40', new DateTimeZone(date_default_timezone_get())))->getTimestamp();
+$added = mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex'], $addAt);
+mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex'], $addAt + 5);
+$added = mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'claude-code', 'host_name' => 'PC-MCP'], $addAt + 10);
+check($added['records'][0]['datetime'] === date(DATE_ATOM, $addAt - 40) && json_encode($added['records'][0]['agents']) === '{"codex":2,"claude-code":1}', 'add_activity adds up the agents of the current minute');
+mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex'], $addAt + 15);
+$addRow = Database::activity($tokenUser)->query('SELECT host_name, active, key_samples FROM activity')->fetch();
+check($addRow === ['host_name' => 'PC-MCP', 'active' => 1, 'key_samples' => null], 'add_activity keeps the host name and has no input samples');
+save_activity(Otlp::decode(payload($tokenSource, 'PC-MCP', ($addAt - 40) . '000000000', 3, 1, 10.0, null, null, ['codex' => 1]), 'application/json'));
+mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex'], $addAt + 19);
+check(Database::activity($tokenUser)->query('SELECT agents FROM activity')->fetchColumn() === '{"codex":2}', 'add_activity adds to the record that the API saved');
+$noDefault = issue_access_token($tokenUser, 'no default');
+$noDefaultToken = use_access_token(find_access_token($tokenUser, $noDefault)['token']);
+check(rejected(fn() => mcp_call_tool($noDefaultToken, 'add_activity', ['agent' => 'codex'])), 'add_activity without the default data source is an error');
+set_source_enabled($tokenUser, $tokenSource, false);
+check(rejected(fn() => mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex'])), 'add_activity with a disabled default data source is an error');
+set_source_enabled($tokenUser, $tokenSource, true);
+check(rejected(fn() => mcp_call_tool($mcpToken, 'add_activity', ['agent' => ' '])), 'add_activity without the agent is an error');
+$earlier = mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex', 'at' => date('Y-m-d H:i:s', $addAt - 3600)], $addAt);
+mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex', 'at' => $addAt - 3600 + 15], $addAt);
+check($earlier['records'][0]['datetime'] === date(DATE_ATOM, $addAt - 3640) && Database::activity($tokenUser)->query('SELECT agents FROM activity WHERE datetime = ' . date('YmdHi00', $addAt - 3600))->fetchColumn() === '{"codex":2}', 'add_activity with at adds up in the minute of at');
+check(rejected(fn() => mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex', 'at' => 'not a time'])), 'add_activity with an invalid at is an error');
+$batch = mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'claude-code', 'at' => [$addAt - 7200, date(DATE_ATOM, $addAt - 7200 + 15), $addAt - 7260]], $addAt);
+check(array_column($batch['records'], 'datetime') === [date(DATE_ATOM, $addAt - 7300), date(DATE_ATOM, $addAt - 7240)] && json_encode($batch['records'][1]['agents']) === '{"claude-code":2}' && json_encode($batch['records'][0]['agents']) === '{"claude-code":1}', 'add_activity with an array of at records each time in its minute');
+$beforeBatch = (int)Database::activity($tokenUser)->query('SELECT count(*) FROM activity')->fetchColumn();
+check(rejected(fn() => mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex', 'at' => [$addAt - 9000, 'not a time']], $addAt)) && (int)Database::activity($tokenUser)->query('SELECT count(*) FROM activity')->fetchColumn() === $beforeBatch, 'add_activity with an invalid time in the array records nothing');
+check(rejected(fn() => mcp_call_tool($mcpToken, 'add_activity', ['agent' => 'codex', 'at' => []], $addAt)), 'add_activity with an empty array is an error');
+// save_activity of MCP is the API.
+$otlp = json_decode(payload($tokenSource, 'PC-MCP', ($addAt - 100) . '000000000', 4, 2, 20.0), true);
+check(mcp_call_tool($mcpToken, 'save_activity', $otlp) === ['saved' => 1], 'save_activity saves the OTLP JSON');
+check(rejected(fn() => mcp_call_tool($mcpToken, 'save_activity', json_decode(payload(new_uuid(), null, $addAt . '000000000', 1, 0, null), true))), 'save_activity rejects an unknown data source');
+// The records of a data source and of the user.
+$secondSource = create_source($tokenUser, 'second');
+save_activity(Otlp::decode(payload($secondSource, null, ($addAt - 40) . '000000000', 2, 5, 90.0, null, null, ['codex' => true, 'claude-code' => null]), 'application/json'));
+$read = mcp_call_tool($mcpToken, 'get_source_activity', ['at' => date('Y-m-d H:i:s', $addAt), 'minutes' => 2], $addAt);
+check($read['from'] === date(DATE_ATOM, $addAt - 100) && $read['to'] === date(DATE_ATOM, $addAt - 40) && $read['next_at'] === date(DATE_ATOM, $addAt - 160) && array_column($read['records'], 'datetime') === [date(DATE_ATOM, $addAt - 40), date(DATE_ATOM, $addAt - 100)] && $read['records'][0]['source_id'] === $tokenSource, 'get_source_activity reads the default data source newest first');
+$read = mcp_call_tool($mcpToken, 'get_source_activity', ['source_id' => $secondSource, 'at' => $addAt, 'minutes' => 1], $addAt);
+check(count($read['records']) === 1 && $read['records'][0]['source_id'] === $secondSource, 'get_source_activity reads a data source of the user with a Unix time');
+check(rejected(fn() => mcp_call_tool($mcpToken, 'get_source_activity', ['source_id' => $first], $addAt)), 'get_source_activity rejects a data source of another user');
+check(rejected(fn() => mcp_call_tool($mcpToken, 'get_source_activity', ['minutes' => MCP_MAX_MINUTES + 1], $addAt)), 'get_source_activity rejects too many minutes');
+$read = mcp_call_tool($mcpToken, 'get_user_activity', ['at' => $addAt], $addAt);
+check($read['minutes'] === MCP_DEFAULT_MINUTES && count($read['records']) === 5, 'get_user_activity reads one day without minutes');
+$sum = $read['records'][0];
+check($sum['datetime'] === date(DATE_ATOM, $addAt - 40) && $sum['key_samples'] === 5 && $sum['other_samples'] === 6 && $sum['active'] === 1 && (array)$sum['agents'] == ['codex' => 3, 'claude-code' => 0] && !array_key_exists('cpu_max', $sum), 'get_user_activity adds up the records of a minute');
+$userInfo = mcp_call_tool($mcpToken, 'get_user', []);
+check($userInfo['user_id'] === $tokenUser && $userInfo['email'] === 'token@example.com' && $userInfo['activity_public'] === false && array_column($userInfo['sources'], 'default', 'source_id') == [$tokenSource => true, $secondSource => false], 'get_user has the user and the data sources');
+// The graphs of the user and of another user.
+$graph = mcp_call_tool($mcpToken, 'get_activity_graph', ['hours' => 1, 'blocks_per_hour' => 7]);
+check($graph['hours'] === 1 && $graph['bucketMinutes'] === 10 && count($graph['activity']) === 6, 'get_activity_graph is the API of the authenticated user');
+check(isset(mcp_call_tool($mcpToken, 'get_activity_graph', ['detail' => true])['buckets']) && isset(mcp_call_tool($mcpToken, 'get_activity_week', [])['minutes']), 'get_activity_graph with the details and get_activity_week');
+set_activity_public($user['uuid'], false);
+check(rejected(fn() => mcp_call_tool($mcpToken, 'get_activity_week', ['user_id' => $user['uuid']])), 'The graphs of another user who has not made them public are not read');
+set_activity_public($user['uuid'], true);
+check(isset(mcp_call_tool($mcpToken, 'get_activity_week', ['user_id' => strtoupper($user['uuid'])])['counts']), 'The graphs of another user who has made them public are read');
+// The JSON-RPC result of a tool and of a tool error.
+[$status, $response] = mcp_http($mcpToken, ['jsonrpc' => '2.0', 'id' => 3, 'method' => 'tools/call', 'params' => ['name' => 'get_source_activity', 'arguments' => ['source_id' => $first], '_meta' => ['io.modelcontextprotocol/protocolVersion' => MCP_PROTOCOL_VERSION, 'io.modelcontextprotocol/clientCapabilities' => []]]], ['version' => MCP_PROTOCOL_VERSION, 'method' => 'tools/call', 'name' => 'get_source_activity']);
+check($status === 200 && ($response['result']['isError'] ?? false) === true && $response['result']['content'][0]['text'] === 'データソースが見つかりません。', 'A tool error is a result with isError');
+
+// OAuth: the request, the approval and the exchange of the authorization code.
+[, $registered] = oauth_register(['client_name' => 'Test client', 'redirect_uris' => ['http://127.0.0.1/callback']]);
+$client = oauth_client($registered['client_id']);
+$verifier = str_repeat('v', 50);
+$challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+$requestCode = start_authorization_request($client, 'http://127.0.0.1:5000/callback', ['response_type' => 'code', 'state' => 's', 'code_challenge' => $challenge], $tokenNow);
+$pending = authorization_request($requestCode, $tokenNow);
+check($pending['client_name'] === 'Test client' && $pending['redirect_uri'] === 'http://127.0.0.1:5000/callback' && $pending['request']['state'] === 's' && count(user_access_tokens($tokenUser)) === 2, 'An authorization request waits for the approval without a token in the list');
+check(authorization_request($requestCode, $tokenNow + OAUTH_REQUEST_SECONDS + 1) === null, 'An authorization request expires');
+$oauthSource = create_source($tokenUser, 'OAuth');
+$authorizationCode = approve_authorization_request($requestCode, $tokenUser, 'Test client', $oauthSource, $challenge, '', $tokenNow);
+check(is_string($authorizationCode) && $authorizationCode !== $requestCode && authorization_request($requestCode, $tokenNow) === null, 'The approval issues another authorization code');
+check(exchange_authorization_code($authorizationCode, $registered['client_id'], 'http://127.0.0.1:5000/callback', 'wrong', $tokenNow) === null, 'A wrong code verifier is rejected');
+$grant = exchange_authorization_code($authorizationCode, $registered['client_id'], 'http://127.0.0.1:5000/callback', $verifier, $tokenNow);
+$oauthToken = use_access_token($grant['token'], $tokenNow);
+check($oauthToken['uuid'] === $tokenUser && $oauthToken['default_source'] === $oauthSource, 'The access token of OAuth works with its default data source');
+$oauthView = array_values(array_filter(user_access_tokens($tokenUser, $tokenNow), fn(array $token): bool => $token['id'] === $oauthToken['id']))[0];
+check($oauthView['client_name'] === 'Test client' && $oauthView['name'] === 'Test client' && find_access_token($tokenUser, $oauthToken['id'])['token'] === null, 'The access token of OAuth is in the list without its value');
+check(exchange_authorization_code($authorizationCode, $registered['client_id'], 'http://127.0.0.1:5000/callback', $verifier, $tokenNow) === null && use_access_token($grant['token'], $tokenNow) === null, 'A second exchange of the code revokes the token');
+$deniedCode = start_authorization_request($client, 'http://127.0.0.1/callback', [], $tokenNow);
+remove_authorization_request($deniedCode);
+check(authorization_request($deniedCode, $tokenNow) === null, 'A denied authorization request is removed');
+$expiredCode = start_authorization_request($client, 'http://127.0.0.1/callback', [], $tokenNow - OAUTH_REQUEST_SECONDS - 1);
+delete_invalid_access_tokens($tokenNow);
+$waiting = Database::users()->prepare('SELECT count(*) FROM access_tokens WHERE code = ?');
+$waiting->execute([$expiredCode]);
+check((int)$waiting->fetchColumn() === 0, 'An expired authorization request is deleted');
+$waiting = null;
+delete_account($tokenUser);
+$tokenRows = Database::users()->prepare('SELECT count(*) FROM access_tokens WHERE user_uuid = ?');
+$tokenRows->bindValue(1, uuid_bytes($tokenUser), PDO::PARAM_LOB);
+$tokenRows->execute();
+$tokenCount = (int)$tokenRows->fetchColumn();
+$tokenRows = null;
+check($tokenCount === 0 && use_access_token($bearer) === null, 'The access tokens of a deleted account are deleted');
 $agentDb = null;
 $db = null;
 

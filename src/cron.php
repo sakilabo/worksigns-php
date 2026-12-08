@@ -6,6 +6,7 @@ declare(strict_types=1);
 // Each deletion is printed on a line.
 if (PHP_SAPI !== 'cli') exit;
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/access_tokens.php';
 
 // Deletes the data/{UUID}.sqlite files of the UUIDs that have no account in the users table, and returns the deleted UUIDs.
 function delete_sqlite_without_account(): array
@@ -27,6 +28,7 @@ function delete_sqlite_without_account(): array
 }
 
 // Deletes the disabled data sources that have sent no data for RETENTION_DAYS days, and returns the deleted data source IDs.
+// The access tokens that have one of them as the default data source have none after it.
 // The time of the last data is the latest activity of the data source, or its issue without the activity.
 // An account without its data/{UUID}.sqlite has no activity, the file is not made.
 function delete_disabled_sources(int $now): array
@@ -35,6 +37,8 @@ function delete_disabled_sources(int $now): array
     $expired = (int)(new DateTimeImmutable('@' . $now))->setTimezone($timeZone)->modify('-' . RETENTION_DAYS . ' days')->format('YmdHis');
     $db = Database::users();
     $delete = $db->prepare('DELETE FROM sources WHERE source_id = ?');
+    // The access tokens whose default data source is deleted have none.
+    $unset = $db->prepare('UPDATE access_tokens SET default_source = NULL WHERE default_source = ?');
     $deleted = [];
     foreach ($db->query('SELECT source_id, user_uuid, created_at FROM sources WHERE enabled = 0')->fetchAll() as $source) {
         $last = null;
@@ -50,6 +54,8 @@ function delete_disabled_sources(int $now): array
         if ($last >= $expired) continue;
         $delete->bindValue(1, $source['source_id'], PDO::PARAM_LOB);
         $delete->execute();
+        $unset->bindValue(1, $source['source_id'], PDO::PARAM_LOB);
+        $unset->execute();
         $deleted[] = uuid_text($source['source_id']);
     }
     return $deleted;
@@ -103,7 +109,12 @@ foreach (delete_inactive_accounts($now) as $uuid => $reason) {
     echo date(DATE_ATOM) . " deleted the account {$uuid}, which {$reason}\n";
 }
 
-// 4. The sqlite files without an account.
+// 4. The access tokens that have not worked for RETENTION_DAYS days, and the requests of OAuth that expired before a token started.
+foreach (delete_invalid_access_tokens($now) as $id) {
+    echo date(DATE_ATOM) . " deleted the access token {$id}, which has not worked for " . RETENTION_DAYS . " days\n";
+}
+
+// 5. The sqlite files without an account.
 foreach (delete_sqlite_without_account() as $uuid) {
     echo date(DATE_ATOM) . " deleted {$uuid}.sqlite, which has no account\n";
 }
