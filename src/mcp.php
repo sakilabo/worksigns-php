@@ -15,7 +15,7 @@ const MCP_LEGACY_PROTOCOL_VERSION = '2025-11-25';
 const MCP_PROTOCOL_VERSIONS = [MCP_PROTOCOL_VERSION, MCP_LEGACY_PROTOCOL_VERSION];
 
 // The server in the _meta of every result.
-const MCP_SERVER_INFO = ['name' => 'sakilabo-worksigns', 'title' => 'Work Signs', 'version' => '0.6.0'];
+const MCP_SERVER_INFO = ['name' => 'sakilabo-worksigns', 'title' => 'Work Signs', 'version' => '0.5.2'];
 
 // The caching hints of the result of server/discover: the result is not kept, and is the same for every access token.
 const MCP_CACHE_HINTS = ['ttlMs' => 0, 'cacheScope' => 'public'];
