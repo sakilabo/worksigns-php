@@ -4,4 +4,5 @@
 /data/sessions/
 !/data/.gitkeep
 /.phpunit.cache/
+/config.php
 

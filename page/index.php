@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// GET /, POST /. The login form. A POST sends the login URL by mail and shows the form again.
+// GET /, POST /. The login form. A POST sends the login URL by mail and answers with JSON, the page shows the answer in place.
 // With a login the request goes to /home. Without a session cookie no session is started.
 if (isset($_COOKIE[session_name()])) {
     session_start(SESSION_OPTIONS);
@@ -11,14 +11,30 @@ if (isset($_COOKIE[session_name()])) {
         exit;
     }
 }
-$message = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = register_email((string)($_POST['email'] ?? ''));
-    send_login_url($user['email'], issue_login_code($user['uuid']));
-    $message = 'ログインURLをメールで送信しました。';
+    header('Content-Type: application/json; charset=utf-8');
+    // Answers with the status and the JSON of the value, and ends.
+    $answer = function (int $status, array $value): never {
+        http_response_code($status);
+        echo json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    };
+    if (!turnstile_verified((string)($_POST['cf-turnstile-response'] ?? ''))) {
+        $answer(400, ['error' => 'ブラウザーの確認ができませんでした。もう一度やり直してください。']);
+    }
+    try {
+        $user = register_email((string)($_POST['email'] ?? ''));
+        send_login_url($user['email'], issue_login_code($user['uuid']));
+    } catch (InvalidArgumentException $error) {
+        $answer(400, ['error' => $error->getMessage()]);
+    } catch (Throwable) {
+        $answer(500, ['error' => 'ログインURLを送信できませんでした。']);
+    }
+    $answer(200, ['message' => 'ログインURLをメールで送信しました。']);
 }
-$loginData = json_encode(['message' => $message], JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+$loginData = json_encode(['turnstileSiteKey' => TURNSTILE_ENABLED ? TURNSTILE_SITE_KEY : null], JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 $loginPage = true;
+$turnstilePage = TURNSTILE_ENABLED;
 ?>
 <script type="application/json" id="login-data">
     <?= $loginData ?>
@@ -43,11 +59,12 @@ $loginPage = true;
         <section class="card" aria-labelledby="login-heading">
             <h2 id="login-heading">ログイン</h2>
             <q-banner v-if="message" dense rounded class="message" role="status">{{ message }}</q-banner>
-            <form method="post" action="/" aria-labelledby="login-heading">
+            <form v-else method="post" action="/" aria-labelledby="login-heading" @submit.prevent="send">
                 <q-input v-model="email" outlined type="email" name="email" autocomplete="email" label="メールアドレス" required></q-input>
                 <div class="work-actions">
-                    <q-btn unelevated no-caps color="teal-8" type="submit" label="ログイン URL をメールで受け取る"></q-btn>
+                    <q-btn unelevated no-caps color="teal-8" type="submit" :loading="sending" label="ログイン URL をメールで受け取る"></q-btn>
                 </div>
+                <div ref="turnstile" class="work-turnstile"></div>
             </form>
         </section>
     </main>

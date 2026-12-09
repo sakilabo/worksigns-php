@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 session_start(SESSION_OPTIONS);
 session_destroy();
-setcookie(session_name(), '', 1, '/');
-setcookie('uuid', '', 1, '/');
+setcookie(session_name(), '', ['expires' => 1, 'path' => '/', 'secure' => true, 'samesite' => 'Lax']);
+setcookie('uuid', '', ['expires' => 1, 'path' => '/', 'secure' => true, 'samesite' => 'Lax']);
 header('Location: /', true, 303);
 exit;

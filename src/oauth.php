@@ -109,24 +109,36 @@ function oauth_client(string $clientId): ?array
 }
 
 // The JSON object at the https URL, or null. A host with a special-use address of RFC 6890 is not fetched,
-// the request connects to the checked address, does not follow a redirect and takes only 200.
+// the request connects to the checked address, does not follow a redirect, takes only 200, lasts at most 10 seconds
+// and reads at most 100 KB: a larger response stops the request.
 function oauth_fetch_json(string $target): ?array
 {
     $url = parse_url($target);
     if (($url['scheme'] ?? '') !== 'https' || !isset($url['host'])) return null;
     $host = trim($url['host'], '[]');
-    $addresses = filter_var($host, FILTER_VALIDATE_IP) !== false
+    $literal = filter_var($host, FILTER_VALIDATE_IP) !== false;
+    $addresses = $literal
         ? [$host]
         : array_map(fn(array $record): string => $record['ip'] ?? $record['ipv6'], @dns_get_record($host, DNS_A | DNS_AAAA) ?: []);
     if ($addresses === [] || array_filter($addresses, fn(string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false) !== []) return null;
-    $port = isset($url['port']) ? ':' . $url['port'] : '';
-    $address = (str_contains($addresses[0], ':') ? '[' . $addresses[0] . ']' : $addresses[0]) . $port;
-    $context = stream_context_create([
-        'http' => ['header' => 'Host: ' . $url['host'] . $port, 'follow_location' => 0, 'timeout' => 10, 'ignore_errors' => true],
-        'ssl' => ['peer_name' => $host],
+    $body = '';
+    $handle = curl_init($target);
+    curl_setopt_array($handle, [
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_WRITEFUNCTION => function (CurlHandle $handle, string $chunk) use (&$body): int {
+            if (strlen($body) + strlen($chunk) > 102400) return 0;
+            $body .= $chunk;
+            return strlen($chunk);
+        },
     ]);
-    $body = @file_get_contents('https://' . $address . ($url['path'] ?? '/') . (isset($url['query']) ? '?' . $url['query'] : ''), false, $context);
-    if ($body === false || preg_match('#^HTTP/\S+ 200 #', http_get_last_response_headers()[0] ?? '') !== 1) return null;
+    // A host name is connected to its checked address, the certificate is verified for the host name.
+    if (!$literal) {
+        $address = str_contains($addresses[0], ':') ? '[' . $addresses[0] . ']' : $addresses[0];
+        curl_setopt($handle, CURLOPT_RESOLVE, [$host . ':' . ($url['port'] ?? 443) . ':' . $address]);
+    }
+    if (curl_exec($handle) === false || curl_getinfo($handle, CURLINFO_RESPONSE_CODE) !== 200) return null;
     $json = json_decode($body, true);
     return is_array($json) ? $json : null;
 }

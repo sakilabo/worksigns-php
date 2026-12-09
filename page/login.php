@@ -13,7 +13,7 @@ if ($uuid === null) {
 session_start(SESSION_OPTIONS);
 session_regenerate_id(true);
 $_SESSION['uuid'] = $uuid;
-setcookie('uuid', $uuid, time() + LOGIN_SECONDS, '/');
+setcookie('uuid', $uuid, ['expires' => time() + LOGIN_SECONDS, 'path' => '/', 'secure' => true, 'samesite' => 'Lax']);
 $authorize = filter_input(INPUT_GET, 'authorize');
 header('Location: ' . (is_string($authorize) && $authorize !== '' ? '/authorize?request=' . rawurlencode($authorize) : '/home'), true, 303);
 exit;

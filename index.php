@@ -10,6 +10,12 @@ declare(strict_types=1);
 // A page that answers without HTML, with a redirect or with JSON, ends with exit.
 require_once __DIR__ . '/src/bootstrap.php';
 
+// A POST with the Origin header of another site is forbidden (CSRF). A request without the header, of a client that is not a browser, is accepted.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SERVER['HTTP_ORIGIN']) && $_SERVER['HTTP_ORIGIN'] !== BASE_URL) {
+    http_response_code(403);
+    exit;
+}
+
 $path = rawurldecode((string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
 $file = __DIR__ . '/page' . ($path === '/' ? '/index' : $path) . '.php';
 $found = ($path === '/' || preg_match('#^(/\.well-known)?(/[0-9A-Za-z_-]+)+$#', $path) === 1) && is_file($file);
@@ -45,6 +51,7 @@ try {
 $body = ob_get_clean();
 // A page of Quasar sets the name of its script in $quasarPage, or $homePage or $loginPage for home.js and login.js.
 // $homePage gives the style of the home page, $loginPage the one of the public pages.
+// $turnstilePage loads the script of the Turnstile widget of Cloudflare, before the script of the page that renders the widget.
 $quasarPage ??= isset($homePage) ? 'home' : (isset($loginPage) ? 'login' : null);
 $publicPage = isset($loginPage) || isset($apiPage);
 $pageClass = isset($homePage) ? 'work-home-page' : ($publicPage ? 'work-public-page' : '');
@@ -66,6 +73,9 @@ $pageClass = isset($homePage) ? 'work-home-page' : ($publicPage ? 'work-public-p
     <?php endif; ?>
     <?php if (isset($homePage)): ?>
         <link rel="stylesheet" href="/assets/home.css">
+    <?php endif; ?>
+    <?php if ($turnstilePage ?? false): ?>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
     <?php endif; ?>
     <?php if ($quasarPage !== null): ?>
         <script src="/assets/vendor/vue-3.5.45/vue.global.prod.js" defer></script>

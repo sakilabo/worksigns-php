@@ -24,7 +24,7 @@ if (strtolower(trim((string)($_POST['email'] ?? ''))) !== find_user($uuid)['emai
 }
 delete_account($uuid);
 session_destroy();
-setcookie(session_name(), '', 1, '/');
-setcookie('uuid', '', 1, '/');
+setcookie(session_name(), '', ['expires' => 1, 'path' => '/', 'secure' => true, 'samesite' => 'Lax']);
+setcookie('uuid', '', ['expires' => 1, 'path' => '/', 'secure' => true, 'samesite' => 'Lax']);
 echo json_encode(['deleted' => true]);
 exit;

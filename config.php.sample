@@ -1,0 +1,12 @@
+<?php
+
+declare(strict_types=1);
+
+// The settings of the server. Copy this file to config.php in the same folder and write the values there.
+// config.php is not in the repository (.gitignore) and is not served (.htaccess). src/bootstrap.php reads it when it exists.
+
+// The keys of the Turnstile widget of Cloudflare on the forms that send the login URL by mail (/ and /authorize).
+// They are the site key and the secret key of the widget in the dashboard of Cloudflare (Turnstile, the widget of the host name of the server).
+// With an empty one, or without config.php, Turnstile is not used: the forms have no widget and send the mail without the verification.
+const TURNSTILE_SITE_KEY = '';
+const TURNSTILE_SECRET_KEY = '';

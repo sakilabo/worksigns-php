@@ -14,6 +14,15 @@ const RETENTION_DAYS = 180;
 // The login lasts 10 days from the last access.
 const LOGIN_SECONDS = 864000;
 
+// The settings of the server that are not in the repository, in config.php made from config.php.sample.
+if (is_file(ROOT_DIR . '/config.php')) require_once ROOT_DIR . '/config.php';
+
+// The keys of the Turnstile widget of Cloudflare on the forms that send the login URL by mail, of config.php.
+// Without either of them Turnstile is not used: the forms have no widget and send the mail without the verification.
+if (!defined('TURNSTILE_SITE_KEY')) define('TURNSTILE_SITE_KEY', '');
+if (!defined('TURNSTILE_SECRET_KEY')) define('TURNSTILE_SECRET_KEY', '');
+define('TURNSTILE_ENABLED', TURNSTILE_SITE_KEY !== '' && TURNSTILE_SECRET_KEY !== '');
+
 // The options of session_start(). The session files are kept apart,
 // a shared directory is cleaned with the shortest lifetime of its users.
 // The expired session files are deleted by the garbage collection of one in 50 session_start().
@@ -23,6 +32,8 @@ const SESSION_OPTIONS = [
     'gc_divisor' => 50,
     'cookie_lifetime' => LOGIN_SECONDS,
     'cookie_path' => '/',
+    'cookie_secure' => true,
+    'cookie_samesite' => 'Lax',
 ];
 
 if (!is_dir(DATA_DIR . '/sessions') && !mkdir(DATA_DIR . '/sessions', 0777, true) && !is_dir(DATA_DIR . '/sessions')) {
@@ -44,8 +55,8 @@ function confirm_login(?int $now = null): ?string
     $statement->bindValue(1, date(DATE_ATOM, $now));
     $statement->bindValue(2, uuid_bytes($uuid), PDO::PARAM_LOB);
     $statement->execute();
-    setcookie(session_name(), session_id(), $now + LOGIN_SECONDS, '/');
-    setcookie('uuid', $uuid, $now + LOGIN_SECONDS, '/');
+    setcookie(session_name(), session_id(), ['expires' => $now + LOGIN_SECONDS, 'path' => '/', 'secure' => true, 'samesite' => 'Lax']);
+    setcookie('uuid', $uuid, ['expires' => $now + LOGIN_SECONDS, 'path' => '/', 'secure' => true, 'samesite' => 'Lax']);
     return $uuid;
 }
 
@@ -170,6 +181,26 @@ function use_login_code(string $code, ?int $now = null): ?string
     $statement->bindValue(3, $now, PDO::PARAM_INT);
     $statement->execute();
     return $statement->rowCount() === 1 ? uuid_text($uuid) : null;
+}
+
+// Whether Cloudflare accepts the token of the Turnstile widget (the field cf-turnstile-response of the form), always true when Turnstile is not used.
+// The request carries the address of the client of CF-Connecting-IP, the client of the site behind Cloudflare.
+function turnstile_verified(string $token): bool
+{
+    if (!TURNSTILE_ENABLED) return true;
+    if ($token === '') return false;
+    $fields = ['secret' => TURNSTILE_SECRET_KEY, 'response' => $token];
+    if (isset($_SERVER['HTTP_CF_CONNECTING_IP'])) $fields['remoteip'] = $_SERVER['HTTP_CF_CONNECTING_IP'];
+    // The fields as a text are sent as application/x-www-form-urlencoded. The request lasts at most 10 seconds.
+    $handle = curl_init('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+    curl_setopt_array($handle, [
+        CURLOPT_POSTFIELDS => http_build_query($fields),
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_RETURNTRANSFER => true,
+    ]);
+    $body = curl_exec($handle);
+    $result = is_string($body) ? json_decode($body, true) : null;
+    return is_array($result) && ($result['success'] ?? false) === true;
 }
 
 // Sends the login URL of the code by mail. With the code of an authorization request of OAuth the URL has it in authorize,

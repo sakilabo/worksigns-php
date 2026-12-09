@@ -54,6 +54,7 @@ check(find_user($user['uuid'])['email'] === 'user@example.com' && find_user(new_
 check(Database::users()->query('SELECT typeof(uuid) || length(uuid) FROM users')->fetchColumn() === 'blob16', 'Login UUID is a 16-byte BLOB');
 set_activity_public($user['uuid'], true);
 check((int)find_user($user['uuid'])['activity_public'] === 1, 'Public setting');
+check(turnstile_verified('') === !TURNSTILE_ENABLED, 'A login form without the token of Turnstile is accepted only when Turnstile is not used');
 
 $old = issue_login_code($user['uuid'], 1000);
 $code = issue_login_code($user['uuid'], 1000);

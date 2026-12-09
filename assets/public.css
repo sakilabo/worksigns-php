@@ -28,3 +28,13 @@
     color: #b3c1c7;
     font-weight: 600;
 }
+
+/* The Turnstile widget under the button of the login form, 30px below it with the gap of the form.
+   The container is empty until the widget is rendered, and an empty one takes no row nor gap of the form. */
+.work-turnstile:not(:empty) {
+    margin-top: 18px;
+}
+
+.work-turnstile:empty {
+    display: none;
+}

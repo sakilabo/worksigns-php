@@ -6,10 +6,13 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 
 - Apache（`mod_rewrite`、`.htaccess`）
 - PHP 8.5（標準開発環境はPHP 8.5.10 NTS）
-- PHP拡張：PDO SQLite
+- PHP拡張：PDO SQLite、cURL
 - PHPからメールを送信できること
+- PHPから `https://challenges.cloudflare.com` へ HTTPS で接続できること（Turnstile の検証）
 
 リポジトリのルートが公開フォルダ（エックスサーバーのFTPルート）に対応し、全てのファイルをそのままの位置で置きます。公開フォルダへ `git clone` して配置することもできます。`data` はPHPプロセスが書き込める状態にします（`data/sessions` はPHPが作ります）。
+
+`config.php.sample` を同じフォルダに `config.php` としてコピーし、設定値を書きます。`config.php` はリポジトリに含めず（`.gitignore`）、配信しません（`.htaccess`）。
 
 ## 画面とエンドポイント
 
@@ -17,7 +20,7 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 
 - `page/index.php`
   - `GET /`：ログイン（メールアドレスの入力）、ダウンロード・API 説明・プライバシーポリシーへのボタン。Vue と Quasar で描画する
-  - `POST /`：ログインURLのメール送信。未登録のメールアドレスはユーザーを追加。同じページに結果を表示
+  - `POST /`：ログインURLのメール送信。Turnstile の検証に通らない要求は400で拒否する。未登録のメールアドレスはユーザーを追加。JSON（`{"message": …}`、エラーは `{"error": …}`）で答え、画面はページを読み直さずに、フォームの代わりにメッセージを表示する。エラーでは Turnstile のウィジェットをやり直す
   - ログイン済みの場合は `/home` へ移る
 - `page/login.php`
   - `GET /login?{ワンタイムコード}`：ログイン。ログイン後は `/home` へ移る。`&authorize={要求のコード}` があれば OAuth の認可画面へ移る
@@ -38,7 +41,7 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
   - `GET /access-token?{ID}`：アクセストークンの設定画面（名前、MCP サーバーの URL、手動で発行したもののトークンの値、有効の切替、デフォルトのデータソース、ツールの許可、削除）
   - `POST /access-token`：JSON の `action`（`issue`・`name`・`default_source`・`denied_tools`・`enabled`・`delete`）でアクセストークンを操作し、JSON で答える
 - `page/authorize.php`
-  - `GET /authorize`・`POST /authorize`：OAuth の認可エンドポイントと認可画面（メールでのログイン、アクセストークンの名前とデフォルトのデータソースの選択、許可と拒否）
+  - `GET /authorize`・`POST /authorize`：OAuth の認可エンドポイントと認可画面（メールでのログイン、アクセストークンの名前とデフォルトのデータソースの選択、許可と拒否）。ログインURLのメール送信（`action=login`）は `POST /` と同じく JSON で答え、画面はページを読み直さずにメッセージを表示する
 - `page/token.php`・`page/register.php`
   - `POST /token`：OAuth のトークンエンドポイント。`POST /register`：OAuth のクライアント登録
 - `page/.well-known/oauth-authorization-server.php`・`page/.well-known/oauth-protected-resource/mcp.php`
@@ -65,6 +68,8 @@ Work SignsクライアントからOTLP/HTTPで活動データを受信し、ユ�
 ルートの直下のPHPは `index.php` だけです。関数の定義は `src`、ページは `page` に置きます。
 
 ログインURLのワンタイムコードはランダムな20文字（英字の大文字・小文字と数字）で、有効期限は10分です。ユーザー1件に1つで、発行すると前のコードは無効になり、ログインに使うと無効になります。メールの送信元は `noreply@sakilabo.jp` です。
+
+ログインURLをメールで送るフォーム（`/` と `/authorize`）には、Cloudflare の Turnstile のウィジェットを置きます。ウィジェットが入れたトークン（`cf-turnstile-response`）を siteverify で検証し、通らない要求ではメールを送りません。サイトキーとシークレットキーは `config.php` の定数 `TURNSTILE_SITE_KEY`・`TURNSTILE_SECRET_KEY` です。どちらかが空か `config.php` がなければ Turnstile を使わず、フォームにウィジェットを置かずに、検証なしでメールを送ります。
 
 ログイン後は、PHPセッションとCookie `uuid` にログインUUIDを記録します。認証済みの画面は両者の一致を確認します。ログインの有効期限は最終アクセスから10日で、認証済みの画面へのアクセスのたびに両方のCookieの期限を延ばし、`users.last_login_at` をその時刻にします。セッションのファイルは `data/sessions` に保存し、期限切れのファイルは `session_start()` の50回に1回の割合で動くPHPのGCが削除します（`gc_divisor` 50）。
 
@@ -94,8 +99,8 @@ OTLP受信は、Resource属性 `service.instance.id` のデータソースIDで�
 ## ローカル確認
 
 ```powershell
-C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -d extension=mbstring -d extension=openssl tests/run.php
-C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -d extension=mbstring -d extension=openssl -S 127.0.0.1:8080
+C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -d extension=mbstring -d extension=openssl -d extension=curl tests/run.php
+C:\PHP\8.5.10\php.exe -d extension_dir=C:\PHP\8.5.10\ext -d extension=pdo_sqlite -d extension=mbstring -d extension=openssl -d extension=curl -S 127.0.0.1:8080
 ```
 
 リポジトリのルートで起動します。PHP内蔵サーバーは、実在しないパスの要求を `index.php` へ渡すので、`.htaccess` なしでルーターが動作します。
